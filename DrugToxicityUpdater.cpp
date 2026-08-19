@@ -117,7 +117,7 @@ void DrugToxicityUpdater::performARTToxicityUpdates() {
 				updateARTToxPrevalenceTracking(toxEffect);
 				if(toxInputs.chronicToxDeathRateRatio > 1.0) {
 					addMortalityRisk(SimContext::DTH_TOX_ART, toxInputs.chronicToxDeathRateRatio);
-				}	
+				}
 			}	
 		}
 
@@ -208,7 +208,7 @@ void DrugToxicityUpdater::performProphToxicityUpdates() {
 			// Add death rate ratio for prophylaxis toxicity to the mortality risks if applicable
 			if (prophInputs->deathRateRatioMajorToxicity > 1.0) {
 				addMortalityRisk(SimContext::DTH_TOX_PROPH, prophInputs->deathRateRatioMajorToxicity );
-			}	
+			}
 			/** Schedule an emergency clinic visit if they should be switched on a major toxicity */
 			if (prophInputs->switchOnMajorToxicity) {
 				scheduleEmergencyClinicVisit(SimContext::EMERGENCY_PROPH, patient->getGeneralState()->monthNum);
@@ -310,7 +310,7 @@ void DrugToxicityUpdater::performTBProphToxicityUpdates() {
 		// Add the death rate ratio for TB prophylaxis major toxicity to the mortality risks if applicable
 		if (simContext->getTBInputs()->tbProphInputs[prophNum].deathRateRatioMajorToxicity > 1.0) {
 			addMortalityRisk(SimContext::DTH_TOX_TB_PROPH, simContext->getTBInputs()->tbProphInputs[prophNum].deathRateRatioMajorToxicity);
-		}	
+		}
 	}
 	else {
 		// Increment the statistics, costs, and QOL for the TB proph toxicity

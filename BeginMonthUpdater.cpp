@@ -42,7 +42,7 @@ void BeginMonthUpdater::performInitialUpdates() {
         const double *ageStrata = simContext->getCohortInputs()->ageStrata;
 
         double randNum = CepacUtil::getRandomDouble(20015, patient);
-		// Determine the index for the patient's age stratum by setting upper and lower bounds around the random number based on the age strata probabilities and narrowing the bounds on either side  until the stratum is found for which the random number is closest to the associated probability while still being smaller than it
+		// Determine the index for the patient's age stratum by setting upper and lower bounds around the random number based on the age strata probabilities and narrowing the bounds on either side until the stratum is found for which the random number is closest to the associated probability while still being smaller than it
 		// The age strata proability inputs are read into a cumulative distribution function, so the first stratum always has the lowest probability and the last defined stratum always has a probability of 1. We start with stratum 0 (lowest probability) on the left hand side of the inequality with the random number and the number of strata (1 past the highest possible index to be the first with a probability of 1) on the right side of the inequality with the random number, then loop through and take averages to adjust the bounds until the index for the appropriate stratum is reached
         int left = 0;
         int right = numStrata;
@@ -169,7 +169,7 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 				}
 				tracer->printTrace(1, "  HIV state: HIVneg, HIV risk level: %s\n", patient->getMonitoringState()->isHighRiskForHIV?"High":"Low");
 
-				tracer->printTrace(1, "  On PrEP: %s\n", patient->getMonitoringState()->hasPrEP?"Yes":"No");	
+				tracer->printTrace(1, "  On PrEP: %s\n", patient->getMonitoringState()->hasPrEP?"Yes":"No");
 			} //end if tracing is enabled
 		} //end if patient is HIV-negative
 		else {
@@ -245,7 +245,7 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 				if (patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_UNINFECTED){
 					tracer->printTrace(1, "  TB Init Strain: %s;\n",
 						SimContext::TB_STRAIN_STRS[patient->getTBState()->currTrueTBResistanceStrain]);
-
+					
 					tracer->printTrace(1, "  TB Init Trackers: Sputum:%s, Immune Reactive:%s, TB Symptoms:%s;\n",
 						patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SPUTUM_HI]?"Yes":"No",
 						patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_IMMUNE_REACTIVE]?"Yes":"No",

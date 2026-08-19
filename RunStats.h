@@ -382,11 +382,11 @@ public:
 		// number patients detected by gender, means of detection, and type of OI presenting
 		/** Number of detected patients stratified by gender */
 		int numDetectedGender[SimContext::GENDER_NUM];
-		/** Number of detected prevalent patients stratified by detection means */
+		/** Number of detected prevalent patients stratified by detection method */
 		int numDetectedPrevalentMeans[SimContext::HIV_DET_NUM];
-		/** Number of detected incident patients stratified by detection means */
+		/** Number of detected incident patients stratified by detection method */
 		int numDetectedIncidentMeans[SimContext::HIV_DET_NUM];
-		/** Number of linked cases startified by link means*/
+		/** Number of linked cases stratified by link method */
 		int numLinkedMeans[SimContext::HIV_DET_NUM];
 		/** Number of OI detected patients stratified by type of OI leading to detection */
 		int numDetectedByOIs[SimContext::OI_NUM];

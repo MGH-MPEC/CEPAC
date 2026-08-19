@@ -565,8 +565,8 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 		}
 		// Check whether they should restart automatically due to RTC
 		if(rtcStart && !simContext->getLTFUInputs()->recheckARTStartPoliciesAtRTC && patient->getARTState()->hasNextRegimenAvailable &&
-			patient->getMonitoringState()->wasOnARTWhenLostToFollowUp) {
-				startNextART = true;
+		patient->getMonitoringState()->wasOnARTWhenLostToFollowUp) {
+			startNextART = true;
 		}
 		// If currently on STI interruption, evaluate STI restart criteria
 		else if (patient->getARTState()->currSTIState == SimContext::STI_STATE_INTERRUPT) {
@@ -1510,7 +1510,7 @@ SimContext::ART_FAIL_TYPE ClinicVisitUpdater::evaluateSTIEndpointPolicy() {
 
 	/** Evaluate the HVL strata only criteria */
 	if (patient->getMonitoringState()->hasObservedHVLStrata){
-	SimContext::HVL_STRATA observedHVL = patient->getMonitoringState()->currObservedHVLStrata;
+		SimContext::HVL_STRATA observedHVL = patient->getMonitoringState()->currObservedHVLStrata;
 		if((observedHVL >= policy.HVLBoundsOnly[SimContext::LOWER_BOUND]) &&
 		(observedHVL <= policy.HVLBoundsOnly[SimContext::UPPER_BOUND])) {
 			return SimContext::ART_FAIL_VIROLOGIC;

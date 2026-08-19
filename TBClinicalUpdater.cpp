@@ -254,7 +254,7 @@ bool TBClinicalUpdater::performTBTestingUpdates() {
 								probStopEmpiric = tbTest.probStopEmpiricAsymptomatic;
 							if (randNum < probStopEmpiric)
 								stopEmpiricTBTreatment();
-						}
+						} 
 					} //end if negative result is returned
 
 					//Determine if next test should be done based on test sequence matrix

@@ -1253,7 +1253,7 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 			currTime->numDropoutTBTreatment[i][j] = 0;
 		}	
 	}
-			
+
 	currTime->numDeathsTB = 0;
 	currTime->numDeathsTBPulmHIVNegative = 0;
 	currTime->numDeathsTBExtraPulmHIVNegative = 0;
@@ -4145,7 +4145,7 @@ void RunStats::writeARTStats() {
 			fprintf(statsFile,"\t%1.2lf",artStats.observedCD4AtARTDeathCauseMean[j][i]);
 		fprintf(statsFile,"\n\tNum w.Perc CD4 Metric at Death\t%1lu",artStats.numARTDeathCD4Metric[j][SimContext::CD4_PERC]);
 		for (i =0; i < SimContext::DTH_NUM_CAUSES; i++)
-			fprintf(statsFile,"\t%1lu",artStats.numARTDeathCauseCD4Metric[j][i][SimContext::CD4_PERC]);		
+			fprintf(statsFile,"\t%1lu",artStats.numARTDeathCauseCD4Metric[j][i][SimContext::CD4_PERC]);	
 		fprintf(statsFile,"\n\tNum w.Absolute CD4 Metric at Death\t%1lu",artStats.numARTDeathCD4Metric[j][SimContext::CD4_ABSOLUTE]);
 		for (i =0; i < SimContext::DTH_NUM_CAUSES; i++)
 			fprintf(statsFile,"\t%1lu",artStats.numARTDeathCauseCD4Metric[j][i][SimContext::CD4_ABSOLUTE]);			
@@ -4163,7 +4163,7 @@ void RunStats::writeARTStats() {
 			fprintf(statsFile,"\t%1lu",artStats.numARTOI[j][i]);
 		fprintf(statsFile,"\n\tAvgCD4Perc (Peds <5)");
 		for (i =0; i < SimContext::OI_NUM; i++)
-			fprintf(statsFile,"\t%1.2lf",artStats.trueCD4AtARTOIMean[j][i][SimContext::CD4_PERC]);	
+			fprintf(statsFile,"\t%1.2lf",artStats.trueCD4AtARTOIMean[j][i][SimContext::CD4_PERC]);
 		fprintf(statsFile,"\n\tAvgTrueCD4");
 		for (i =0; i < SimContext::OI_NUM; i++)
 			fprintf(statsFile,"\t%1.2lf",artStats.trueCD4AtARTOIMean[j][i][SimContext::CD4_ABSOLUTE]);
@@ -4172,7 +4172,7 @@ void RunStats::writeARTStats() {
 			fprintf(statsFile,"\t%1.2lf",artStats.observedCD4AtARTOIMean[j][i]);
 		fprintf(statsFile, "\n\tNum w.Perc CD4 Metric at OI event");
 		for (i =0; i < SimContext::OI_NUM; i++)
-			fprintf(statsFile,"\t%1lu",artStats.numARTOICD4Metric[j][i][SimContext::CD4_PERC]);	
+			fprintf(statsFile,"\t%1lu",artStats.numARTOICD4Metric[j][i][SimContext::CD4_PERC]);
 		fprintf(statsFile, "\n\tNum w.Absolute CD4 Metric at OI event");
 		for (i =0; i < SimContext::OI_NUM; i++)
 			fprintf(statsFile,"\t%1lu",artStats.numARTOICD4Metric[j][i][SimContext::CD4_ABSOLUTE]);	
@@ -4780,8 +4780,8 @@ void RunStats::writeTimeSummaries() {
 				fprintf(statsFile, "\n\t%s", SimContext::TB_STATE_STRS[j]);
 				for ( k = 0; k < SimContext::TB_NUM_PROPHS; ++k )
 					fprintf(statsFile, "\t%lu", currTime->numCompletedTBProph[k][j]);
-			}
-					
+			}		
+
 			fprintf(statsFile,"\n\tNum On TB Treatment");
 			fprintf(statsFile,"\n\t");
 			for (j = 0; j < SimContext::TB_NUM_TREATMENTS; j++)
@@ -5076,7 +5076,7 @@ void RunStats::writeTimeSummaries() {
 				for ( j = 0; j < SimContext::DTH_NUM_CAUSES; ++j )
 					fprintf(statsFile," \t%1lu", currTime->numDeathsWithCHRMsTypeCHRM[j][i]);
 				fprintf(statsFile," \t%1lu",currTime->numDeathsWithCHRMsCHRM[i]);
-			}
+			}	
 			fprintf(statsFile,"\n\t");
 			for (j = 0; j < SimContext::CHRM_NUM; ++j)
 				fprintf(statsFile, " \t%s",SimContext::CHRM_STRS[j]);
@@ -5084,7 +5084,7 @@ void RunStats::writeTimeSummaries() {
 			for (j = 0; j < SimContext::CHRM_NUM; ++j)
 				fprintf(statsFile," \t%1.0lf", currTime->costsCHRMs[j]);
 		} //end if CHRMs outputs are enabled
-
+		
 		// output cost distribs 
 		fprintf(statsFile,"\n\tHIV Screening Costs\n\t\tHIVtests\tHIVmisc\tLab Stage Tests\tLab Stage Misc");
 
@@ -5104,13 +5104,13 @@ void RunStats::writeTimeSummaries() {
 		fprintf(statsFile,"\n\t\tStartup\tMonthly");
 		fprintf(statsFile,"\n\tIntervention costs:\t%1.0lf \t%1.0lf",
 				currTime->costsInterventionStartup, currTime->costsInterventionMonthly);
-
+		
 		fprintf(statsFile, "\n\t\tCD4 Test Costs (All)\tHVL Test Costs (All)");
 		fprintf(statsFile, "\n\tCurrent Cost Totals\t%1.0lf \t%1.0lf", currTime->costsCD4Testing, currTime->costsHVLTesting);
 
 		fprintf(statsFile, "\n\tCumulative Cost Totals\t%1.0lf \t%1.0lf ",currTime->cumulativeCD4TestingCosts,
 				currTime->cumulativeHVLTestingCosts);
-
+		
 		fprintf(statsFile,"\n\tClinic Visit Costs (Current %s)\t%1.2lf", (runSpecs->longitLoggingLevel == SimContext::LONGIT_SUMM_YR_DET)?"Year":"Month", currTime->costsClinicVisits);
 		fprintf(statsFile, "\n\tCategorized Cost Totals\n\t\tDirectMedical\tDirectNonMedical\tTimeCosts\tIndirect");
 		fprintf(statsFile, "\n\tCurrent Categorized Costs\t%1.0lf\t%1.0lf\t%1.0lf\t%1.0lf",
@@ -5119,7 +5119,7 @@ void RunStats::writeTimeSummaries() {
 		fprintf(statsFile, "\n\tCumulative Categorized Costs\t%1.0lf\t%1.0lf\t%1.0lf\t%1.0lf",
 			currTime->cumulativeCohortCostsType[0], currTime->cumulativeCohortCostsType[1],
 			currTime->cumulativeCohortCostsType[2], currTime->cumulativeCohortCostsType[3]);	
-
+		
 		fprintf(statsFile,"\n\tProph Costs");
 		for (j = 0; j < SimContext::OI_NUM; ++j)
 			fprintf(statsFile," \t%s", SimContext::OI_STRS[j]);
@@ -5128,7 +5128,7 @@ void RunStats::writeTimeSummaries() {
 			for (k = 0; k < SimContext::OI_NUM; ++k)
 				fprintf(statsFile," \t%1.0lf", currTime->costsProph[k][j]);
 		}
-
+		
 		fprintf(statsFile,"\n\t");
 		for (j = 0; j < SimContext::ART_NUM_LINES; ++j)
 			fprintf(statsFile, " \tART %d", j + 1);
@@ -5175,7 +5175,7 @@ void RunStats::writeTimeSummaries() {
 			fprintf(statsFile, "\n\tNum Deaths HIV+ (never visited clinic):\t%lu", currTime->numDeathsHIVPosNeverVisitedClinic);
 			fprintf(statsFile, "\n\tNum Deaths HIV-:\t%lu", currTime->numDeathsUninfected);
 		}
-
+		
 		//output current and cumulative total cohort costs
 		fprintf(statsFile, "\n\n\t\tCumulative ART Costs");
 		fprintf(statsFile, "\n\tTotal (up to this month)\t%1.0lf", currTime->cumulativeARTCosts);

@@ -209,7 +209,7 @@ void StateUpdater::setInitialTBTreatmentState() {
 		patient->tbState.mostRecentTreatNum = lineNum;
 	}
 	else{
-	patient->tbState.everOnTreatmentOrEmpiric = false;
+		patient->tbState.everOnTreatmentOrEmpiric = false;
 		patient->tbState.hasStoppedTreatmentOrEmpiric = false;
 		patient->tbState.everCompletedTreatmentOrEmpiric = false;
 	}
@@ -2445,13 +2445,13 @@ void StateUpdater::setCurrARTEfficacy(SimContext::ART_EFF_TYPE efficacyType, boo
  *
  **/
 void StateUpdater::incrementARTFailedResupp() {
-		patient->artState.numFailedResupp++;
+	patient->artState.numFailedResupp++;
 } /* end incrementARTFailedResupp */
 
 /** \brief resetARTFailedResupp resets to 0 the number of consecutive times the patient rolled for failure in a resuppression attempt
 **/
 void StateUpdater::resetARTFailedResupp() {
-		patient->artState.numFailedResupp = 0;
+	patient->artState.numFailedResupp = 0;
 } /* end resetARTFailedResupp */
 
 /** \brief setCurrARTResponse sets the calculated ART propensity to respond and response type

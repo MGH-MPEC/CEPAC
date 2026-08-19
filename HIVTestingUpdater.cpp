@@ -72,10 +72,10 @@ void HIVTestingUpdater::performInitialUpdates() {
 		if (!patient->getMonitoringState()->isLinked) {
 			if(simContext->getHIVTestInputs()->HIVTestAvailable && patient->getGeneralState()->ageMonths >= simContext->getHIVTestInputs()->HIVRegularTestingStartAge){
 				initRegularScreening();
-			}
+			} 
 			else{
 				scheduleHIVTest(false, SimContext::NOT_APPL);
-			}
+			}			
 		} // end if patient is not yet linked to HIV care
 	}
 	// If Peds and EID modules are enabled, patients enter the model undetected 
@@ -86,11 +86,11 @@ void HIVTestingUpdater::performInitialUpdates() {
 		if(simContext->getHIVTestInputs()->enableHIVTesting){
 			if(simContext->getHIVTestInputs()->HIVTestAvailable && patient->getGeneralState()->ageMonths >= simContext->getHIVTestInputs()->HIVRegularTestingStartAge){
 				initRegularScreening();
-			}
+			}	
 			else{
 				scheduleHIVTest(false, SimContext::NOT_APPL);
 			}	
-		}	
+		} 
 	}
 } /* end performInitialUpdates */
 

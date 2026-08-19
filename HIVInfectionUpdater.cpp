@@ -441,7 +441,7 @@ void HIVInfectionUpdater::performHIVNegativeUpdates() {
 
 		//Reduce incidence by global incidence reduction; multipliers accumulate based on 6 stage bounds. First stage bound is always 1. After the 6th bound month, no new multipliers are accumulated
 
-		if (simContext->getHIVTestInputs()->useHIVIncReductionMult){	
+		if (simContext->getHIVTestInputs()->useHIVIncReductionMult){
 			if(patient->getGeneralState()->monthNum <= simContext->getHIVTestInputs()->HIVIncReducStageBounds[SimContext::INC_REDUC_PERIODS_NUM - 1]){	
 				// accumulate a new multplier if a new stage bound was reached this month
 				double newReducMult = patient->getMonitoringState()->HIVIncReducMultiplier;
@@ -455,7 +455,7 @@ void HIVInfectionUpdater::performHIVNegativeUpdates() {
 			}
 			probInfect *= patient->getMonitoringState()->HIVIncReducMultiplier;
 		}
-	
+		
 		//Roll for infection
 		if (randNum < probInfect) {
 			/** - If infected, initialize the new infection by calling HIVInfectionUpdater::performHIVNewInfectionUpdates() */
@@ -939,7 +939,7 @@ void HIVInfectionUpdater::performPediatricDiseaseUpdates() {
 			if(patient->getPedsState()->hasInfantHIVProphMajorToxicity[i] && patient->getGeneralState()->monthNum - patient->getPedsState()->monthOfInfantHIVProphMajorToxicity[i] < infantProph.infantProphMajorToxDeathRateRatioDuration){
 				if(infantProph.infantProphMajorToxDeathRateRatio > 1.0) {
 					addMortalityRisk(SimContext::DTH_TOX_INFANT_HIV_PROPH, infantProph.infantProphMajorToxDeathRateRatio, infantProph.infantProphMajorToxDeathCost);
-				}	
+				}
 			} 
 		} // end code for this proph line and move on to next
 	} // end if EID is enabled 

@@ -323,14 +323,14 @@ void BehaviorUpdater::performMonthlyUpdates() {
 						int currProphIndex = patient->getTBState()->currProphIndex;
 						int nextProphIndex = SimContext::NOT_APPL;
 						int nextProphNum = SimContext::NOT_APPL;
-							//if they don't have toxicity and have not exceeded the maximum restarts they can resume this line upon return to HIV care
-							if(!patient->getTBState()->hasMajorProphToxicity && (patient->getTBState()->numProphStarts[currProphIndex] < simContext->getTBInputs()->maxRestarts[currProphIndex]+1)){
-								hasNext = true;
-								nextProphIndex = currProphIndex;
-								nextProphNum = patient->getTBState()->currProphNum;	
-							}
-							else {
-								for (int i = currProphIndex + 1; i < SimContext::TB_NUM_PROPHS; i++) {
+						//if they don't have toxicity and have not exceeded the maximum restarts they can resume this line upon return to HIV care
+						if(!patient->getTBState()->hasMajorProphToxicity && (patient->getTBState()->numProphStarts[currProphIndex] < simContext->getTBInputs()->maxRestarts[currProphIndex]+1)){
+							hasNext = true;
+							nextProphIndex = currProphIndex;
+							nextProphNum = patient->getTBState()->currProphNum;	
+						}
+						else {
+							for (int i = currProphIndex + 1; i < SimContext::TB_NUM_PROPHS; i++) {
 								if (simContext->getTBInputs()->prophOrder[i] != SimContext::NOT_APPL) {
 									if(patient->getTBState()->numProphStarts[i] < simContext->getTBInputs()->maxRestarts[i]+1){
 										hasNext = true;
