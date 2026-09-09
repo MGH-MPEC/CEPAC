@@ -54,7 +54,7 @@ public:
 	/** A constant used for null values */
 	static const int NOT_APPL = -1;
 	/** The maximum number of patients allowed to be traced - may be temporarily increased for specific projects if deemed necessary */
-	static const int MAX_NUM_TRACES = 100;
+	static const int MAX_NUM_TRACES = 1500;
 	/** The number of patients to be traced in the trace file (max 100 -- may be modified by GUI or input file input) */
 	static int numPatientsToTrace;
 	/** The maximum number of subcohorts allowed*/
@@ -98,8 +98,8 @@ public:
 	/** All availabled OIs */
 	enum OI_TYPE {OI_1, OI_2, OI_3, OI_4, OI_5, OI_6, OI_7, OI_8,
 		OI_9, OI_10, OI_11, OI_12, OI_13, OI_14, OI_15, OI_NONE};
-	/** Strings corresponding to SimContext::OI_TYPE from RunSpecs input tab, RunSpecs E20-E34 */
-	static char OI_STRS[OI_NUM][32];	  // from RunSpecs input tab, RunSpecs E20-E34
+	/** Strings corresponding to SimContext::OI_TYPE from RunSpecs input tab, RunSpecs B20-B34 */
+	static char OI_STRS[OI_NUM][32];	  // from RunSpecs input tab, RunSpecs B20-B34
 	/** The size of SimContext::DTH_CAUSES */
 	static const int DTH_NUM_CAUSES = 38;
 	/** Number of basic death causes (OIs, background mortality and HIV only) */
@@ -114,7 +114,7 @@ public:
 	/** Strings corresponding to SimContext::DTH_CAUSES filled in with OIs and CHRMs */
 	static char DTH_CAUSES_STRS[DTH_NUM_CAUSES][32];	// filled in with OIs and CHRMs
 	/** Enum of the PSA background mortality modifier types */
-	enum BACKGROUND_MORT_MOD_TYPES {MORT_MOD_INCREMENTAL, MORT_MOD_MULT};
+	enum BACKGROUND_MORT_MOD_TYPES {MORT_MOD_INCREMENTAL, MORT_MOD_RATE_MULT};
 	/** Size of SimContext::HIST_TYPE */
 	static const int HIST_NUM = 2;
 	/** The number of types of OI history (yes or no) */
@@ -135,8 +135,8 @@ public:
 	public:
 		/** The cause of death for this risk */
 		DTH_CAUSES causeOfDeath;
-		/** The death rate ratio for this risk */
-		double deathRateRatio;
+		/** The probability of death due to this risk */
+		double probDeath;
 		/** The cost accrued if this death occurs */
 		double costDeath;
 	};
@@ -211,7 +211,7 @@ public:
 		EMERGENCY_PROPH, // emergency clinic visit related to OI prophylaxis
 		EMERGENCY_NONE // non-emergency ("regular") clinic visit
 	};
-	/** Strings corresponding to the emergencies in SimContext::EMERGENCY_TYPE (for trace output; non-emergencies not currently included) */
+	/** Strings corresponding to the emergencies in SimContext::EMERGENCY_TYPE (for clinic visit traces and outputs; non-emergencies are included as "routine" visits) */
 	static const char* EMERGENCY_TYPE_STRS[];
 
 	/** The size of SimContext::RTC_COEFF */
@@ -530,7 +530,7 @@ public:
 		//The index of the HIV test being used
 		int testAssay;
 		/** whether this is normal test, first confirmatory test, or second confirmatory */
-		SimContext::EID_TEST_TYPE testType;
+		EID_TEST_TYPE testType;
 		/** If this test was caused by an acute OI, the OI type that triggered it (OI_NONE if not triggered by OI)*/
 		OI_TYPE triggeredByOI;
 
@@ -612,10 +612,10 @@ public:
 		/** RunSpecs E40-G40 */
 		string inputVersion;
 		string modelVersion;
-		/** RunSpecs B22 */
-		bool OIsIncludeTB;
 		/** RunSpecs C46-C60 */
 		double OIsFractionOfBenefit[OI_NUM];
+		/** RunSpecs D46-D62 **/
+		double deathFractionOfBenefit[DTH_NUM_CAUSES_BASIC-1];
 		/** RunSpecs C67-E81 **/
 		bool severeOIs[OI_NUM];
 		/** RunSpecs C87-E91 **/
@@ -624,7 +624,7 @@ public:
 		/* Logging inputs */
 		/** RunSpecs E14 **/
 		LONGIT_SUMM_TYPE longitLoggingLevel;
-		/** RunSpecs H20-H34 **/
+		/** RunSpecs E20-E34 **/
 		int firstOIsLongitLogging[OI_NUM];
 
 		/** RunSpecs N8 **/
@@ -948,7 +948,7 @@ public:
 		double interventionDurationSD[HET_INTV_NUM_PERIODS];
 		double interventionAdjustmentMean[HET_INTV_NUM_PERIODS];
 		double interventionAdjustmentSD[HET_INTV_NUM_PERIODS];
-		SimContext::HET_ART_LOGIT_DISTRIBUTION interventionAdjustmentDistribution[HET_INTV_NUM_PERIODS];
+		HET_ART_LOGIT_DISTRIBUTION interventionAdjustmentDistribution[HET_INTV_NUM_PERIODS];
 		double interventionCostInit[HET_INTV_NUM_PERIODS];
 		double interventionCostMonthly[HET_INTV_NUM_PERIODS];
 
@@ -1005,12 +1005,12 @@ public:
 		double percentResistance;
 		int timeOfResistance;
 		double costFactorResistance;
-		double deathRateRatioResistance;
+		double mortalityFactorResistance;
 		//Prophs E74-G93
 		double probMinorToxicity;
 		double probMajorToxicity;
 		int monthsToToxicity;
-		double deathRateRatioMajorToxicity;
+		double probDeathMajorToxicity;
 		//Prophs E97-I116
 		double costMonthly;
 		double costMinorToxicity;
@@ -1041,9 +1041,9 @@ public:
 			int switchARTRegimenOnToxicity; // CHRONIC ONLY
 			int switchSubRegimenOnToxicity;
 			int timeToChronicDeathImpact;
-			double chronicToxDeathRateRatio;
+			double probDeathChronicToxicity;
 			ART_TOX_DUR chronicDeathDuration;
-			double acuteMajorToxDeathRateRatio;
+			double probAcuteDeathMajorToxicity;
 			double costAcuteDeathMajorToxicity;
 		};
 		//ARTs  C4-D4
@@ -1101,33 +1101,29 @@ public:
 		one per simulation context */
 	class NatHistInputs {
 	public:
-		//NatHist C6-C11
-		double HIVDeathRateRatio[CD4_NUM_STRATA];
-		//NatHist D17
-		double ARTDeathRateRatio;
-		//NatHist D23-R35
+		//NatHist C6-E11
+		double HIVDeathProbOffART[HIST_EXT_NUM][CD4_NUM_STRATA];
+		double severeOIHistEffectDuration[CD4_NUM_STRATA];
+		//NatHist C16-K21
+		double HIVDeathProbOnARTMult[HIST_EXT_NUM][CD4_NUM_STRATA];
+		//NatHist B26-F26 
+		double probDeathGenericRisk[RISK_FACT_NUM];
+		//NatHist D31-R43
 		double monthlyOIProbOffART[CD4_NUM_STRATA][OI_NUM][HIST_NUM];
-		//NatHist C40-Q45
+		//NatHist C48-R68
 		double monthlyOIProbOnARTMult[CD4_NUM_STRATA][OI_NUM];
-		//NatHist C66-D71
-		double acuteOIDeathRateRatio[CD4_NUM_STRATA];
-		double acuteOIDeathRateRatioTB[CD4_NUM_STRATA];
-		//NatHist I65-I67
-		double severeOIHistDeathRateRatio;
-		int severeOIHistEffectDuration;
-		//NatHist M65-M67
-		double TB_OIHistDeathRateRatio;
-		int TB_OIHistEffectDuration;
+		//NatHist D73-R85
+		double probDeathFromOITreated[CD4_NUM_STRATA][OI_NUM][HIST_NUM];
+		//NatHist D87-R99
+		double probDeathFromOIUntreated[CD4_NUM_STRATA][OI_NUM][HIST_NUM];
 
-		//NatHist D76-H76 
-		double genericRiskDeathRateRatio[RISK_FACT_NUM];
-		//NatHist D82-J93 and L82
+		//NatHist D104-J115 and L104
 		double monthlyCD4DeclineMean[CD4_NUM_STRATA][HVL_NUM_STRATA];
 		double monthlyCD4DeclineStdDev[CD4_NUM_STRATA][HVL_NUM_STRATA];
 		double monthlyCD4DeclineBtwSubject;
-		//NatHist C98-D198
-		double monthlyBackgroundDeathRate[GENDER_NUM][AGE_YRS];
-		//NatHist G99-G101
+		//NatHist C120-D220
+		double monthlyBackgroundDeathProb[GENDER_NUM][AGE_YRS];
+		//NatHist G121-G123
 		int backgroundMortModifierType;
 		double backgroundMortModifier;
 	}; /* end NatHistInputs */
@@ -1170,15 +1166,16 @@ public:
 		double probIncidentCHRMsRiskFactorLogit[CHRM_NUM][RISK_FACT_NUM];
 		//CHRMs D50-M59
 		double probIncidentCHRMsPriorHistoryLogit[CHRM_NUM][CHRM_NUM];
-		//CHRMs X62-AK62
-		double CHRMsDeathRateRatio[CHRM_NUM][CHRM_TIME_PER_NUM][GENDER_NUM][CHRM_AGE_CAT_NUM];
-		//CHRMs X71-AK73
+		//CHRMs X62-AK86
+		double probDeathCHRMsHIVneg[CHRM_NUM][CHRM_TIME_PER_NUM][GENDER_NUM][CHRM_AGE_CAT_NUM];
+		double probDeathCHRMs[CHRM_NUM][CHRM_TIME_PER_NUM][CD4_NUM_STRATA][GENDER_NUM][CHRM_AGE_CAT_NUM];
+		//CHRMs X93-AK95
 		double costCHRMs[CHRM_NUM][CHRM_TIME_PER_NUM][GENDER_NUM][CHRM_AGE_CAT_NUM];
-		//CHRMs X77
+		//CHRMs X99
 		double costDeathCHRMs[CHRM_NUM];
-		//CHRMs X84-AK86
+		//CHRMs X106-AK108
 		double QOLModCHRMs[CHRM_NUM][CHRM_TIME_PER_NUM][GENDER_NUM][CHRM_AGE_CAT_NUM];
-		//CHRMs X90
+		//CHRMs X112
 		double QOLModDeathCHRMs[CHRM_NUM];
 		//CHRMs C71-C79
 		double QOLModMultipleCHRMs[CHRM_NUM-1];
@@ -1243,7 +1240,7 @@ public:
 			double probMajorToxicityOffART;
 			double probMajorToxicityOnART;
 			
-			double deathRateRatioMajorToxicity;
+			double probDeathMajorToxicity;
 			double probResistanceInActiveStates;
 		};
 
@@ -1283,7 +1280,7 @@ public:
 			double DSTCost;
 		};
 
-		/*Class for charactersitics of TB Treatments*/
+		/*Class for characteristics of TB Treatments*/
 		class TBTreatment{
 		public:
 			int stage1Duration;
@@ -1301,7 +1298,9 @@ public:
 			double probMinorToxOnARTHIVPos[TB_TREATM_STAGE_NUM];
 			double probMajorToxOnARTHIVPos[TB_TREATM_STAGE_NUM];
 			
-			double deathRateRatioMajorToxicity;
+			double probToxDeathHIVNeg;
+			double probToxDeathOffARTHIVPos;
+			double probToxDeathOnARTHIVPos;
 
 			double costMinorToxHIVNeg;
 			double QOLModMinorToxHIVNeg;
@@ -1399,25 +1398,20 @@ public:
 		double probTBSymptomsMonthHIVNeg[TB_NUM_STATES];
 		double probTBSymptomsMonthHIVPos[CD4_NUM_STRATA][TB_NUM_STATES];
 
-		//TB N102-O109
-		double TBDeathRateRatioActivePulmHIVneg;
-		double TBDeathRateRatioExtraPulmHIVneg;
-		double TBDeathRateRatioActivePulmHIVPos[CD4_NUM_STRATA];
-		double TBDeathRateRatioExtraPulmHIVPos[CD4_NUM_STRATA];
-		//TB M115-T125
-		int TBDeathRateRatioTxSuccessBounds[2];
-		double TBDeathRateRatioTreatmentSuccessHIVNeg[3];
-		double TBDeathRateRatioTreatmentSuccessHIVPos[3][CD4_NUM_STRATA];
-		int TBDeathRateRatioTxFailureBounds[2];
-		double TBDeathRateRatioTreatmentFailureHIVNeg[3];
-		double TBDeathRateRatioTreatmentFailureHIVPos[3][CD4_NUM_STRATA];
+		//TB N100-S108
+		double probDeathActivePulmHIVNeg;
+		double probDeathActiveExtraPulmHIVNeg;
+		double probDeathActivePulmHIVPos[CD4_NUM_STRATA];
+		double probDeathActiveExtraPulmHIVPos[CD4_NUM_STRATA];
+		double mortMultTreatmentSuccess;
+		double mortMultTreatmentFailure;
 
-		//TB M132-O138
+		//TB M113-O119
 		TB_MULT_TYPE natHistMultType;
 		int natHistMultTimeBounds[2];
 		double natHistMultTime[3];
 
-		//TB M142-M143
+		//TB M123-M124
 		bool enableSelfCure;
 		int selfCureTime;
 
@@ -1572,11 +1566,11 @@ public:
 	public:
 		//QOL C6-E11 base QOL for HIV+ detected patients
 		double routineCareQOL[CD4_NUM_STRATA][HIST_EXT_NUM];
-		int routineCareQOLSevereOIHistDuration[CD4_NUM_STRATA];
-		//QOL C16-D32 acute OI QOL
+
+		//QOL C18-D34 acute OI QOL
 		double acuteOIQOL[OI_NUM];
 		double deathBasicQOL[DTH_NUM_CAUSES_BASIC];
-		//QOL C38-D138 background QOL, applied to all patients regardless of HIV status
+		//QOL C40-D140 background QOL, applied to all patients regardless of HIV status
 		double backgroundQOL[GENDER_NUM][AGE_YRS];
 		// QOL H18
 		QOL_CALC_TYPE QOLCalculationType;
@@ -1809,60 +1803,49 @@ public:
 		double absoluteCD4TransitionStdDev[PEDS_CD4_PERC_NUM];
 		//Peds R52-X58
 		double setpointHVLTransition[HVL_NUM_STRATA][HVL_NUM_STRATA];
-		//Peds R62-Y73
-		double HIVDeathRateRatioPedsEarly[PEDS_AGE_EARLY_NUM][PEDS_CD4_PERC_NUM];
-		//Peds Q76-Q81
-		double HIVDeathRateRatioPedsLate[CD4_NUM_STRATA];
-		//Peds AD62-AI70
-		double maternalMortDeathRateRatioEarlyHIVNeg;
-		double maternalMortDeathRateRatioEarlyHIVPos;
-		int durationMaternalMortDeathRateRatioEarly;
-		double replacementFedDeathRateRatioEarlyHIVNeg;
-		double replacementFedDeathRateRatioEarlyHIVPos;
-		int durationReplacementFedDeathRateRatioEarly;
-		double maternalMortDeathRateRatioLateHIVNeg;
-		double maternalMortDeathRateRatioLateHIVPos;
-		int durationMaternalMortDeathRateRatioLate;
-	
-		//Peds Z76-AD86
-		double genericRiskDeathRateRatio[RISK_FACT_NUM][PEDS_AGE_CHILD_NUM];
-		//Peds Q92-R101
-		double backgroundDeathRateEarly[GENDER_NUM][PEDS_AGE_EARLY_NUM];
-		//Peds V92-W101
-		double backgroundDeathRateExposedUninfectedEarly[GENDER_NUM][PEDS_AGE_EARLY_NUM];
+		//Peds R62-Z93
+		double probDeathHIVEarly[HIST_EXT_NUM][PEDS_AGE_EARLY_NUM][PEDS_CD4_PERC_NUM];
+		int mildOIHistEffectDurationEarly[PEDS_AGE_EARLY_NUM];
+		int severeOIHistEffectDurationEarly[PEDS_AGE_EARLY_NUM];
+		//Peds Q97-U102
+		double probDeathHIVLate[HIST_EXT_NUM][CD4_NUM_STRATA];
+		int mildOIHistEffectDurationLate[CD4_NUM_STRATA];
+		int severeOIHistEffectDurationLate[CD4_NUM_STRATA];
+		
+		//Peds Q111-R120
+		double backgroundDeathProbEarly[GENDER_NUM][PEDS_AGE_EARLY_NUM];
+		//Peds AF62-AL76
+		double probHIVDeathMultiplierMaternalDeathEarly;
+		double probHIVDeathMultiplierReplacementFedEarly;
+		int durationHIVDeathMultiplierMaternalDeathEarly;
+		int durationHIVDeathMultiplierReplacementFedEarly;
+		double backgroundMortMultiplierMaternalDeathEarly;
+		double backgrounddMortMultiplierReplacementFedEarly;
+		int durationBackgroundMorthMultMaternalDeathEarly;
+		int durationBackgroundMortMultReplacementFedEarly;
+		double probHIVDeathMultiplierMaternalDeathLate;
+		int durationHIVDeathMultiplierMaternalDeathLate;
+		double backgroundMortMultiplierMaternalDeathLate;
+		int durationBackgroundMortMultMaternalDeathLate;
 
-		//Peds AB99
+		//Peds AA97-AE107
+		double probDeathGenericRisk[RISK_FACT_NUM][PEDS_AGE_CHILD_NUM];
+
+		//Peds AB118
 		bool useExposedUninfectedDefs;
-		//Peds AC94-AC97
+		//Peds V111-W120
+		double backgroundDeathProbExposedUninfectedEarly[GENDER_NUM][PEDS_AGE_EARLY_NUM];
+		//Peds AC113-AC116
 		bool exposedUninfectedDefsEarly[PEDS_EXPOSED_CONDITIONS_NUM];
-		//Peds R109-AH286
+		//Peds R128-AH305
 		double probAcuteOIEarly[OI_NUM][PEDS_AGE_EARLY_NUM][PEDS_CD4_PERC_NUM][HIST_NUM];
-		//Peds R290-AF302
+		//Peds R309-AF321
 		double probAcuteOILate[OI_NUM][CD4_NUM_STRATA][HIST_NUM];
-		//Peds R307-Y316 
-		double acuteOIDeathRateRatioPedsEarly[PEDS_CD4_PERC_NUM][PEDS_AGE_EARLY_NUM];
-		//Peds R322-Y331 
-		double acuteOIDeathRateRatioTBPedsEarly[PEDS_CD4_PERC_NUM][PEDS_AGE_EARLY_NUM];
-		//Peds AC307-AC316
-		double severeOIHistDeathRateRatioPedsEarly[PEDS_AGE_EARLY_NUM];
-		//Peds AC318
-		int severeOIHistEffectDurationPedsEarly;
-		//Peds AC322-AC331
-		double TB_OIHistDeathRateRatioPedsEarly[PEDS_AGE_EARLY_NUM];
-		// Peds AC333
-		int TB_OIHistEffectDurationPedsEarly;
-
-		//Peds R338-S343
-		double acuteOIDeathRateRatioPedsLate[CD4_NUM_STRATA];
-		double acuteOIDeathRateRatioTBPedsLate[CD4_NUM_STRATA];
-		//Peds AA337
-		double severeOIHistDeathRateRatioPedsLate;
-		//Peds AA339
-		int severeOIHistEffectDurationPedsLate;
-		//Peds AE337
-		double TB_OIHistDeathRateRatioPedsLate;
-		//Peds AE339
-		int TB_OIHistEffectDurationPedsLate;
+		//Peds R326-Y390
+		double probDeathAcuteOITreatedEarly[OI_NUM][PEDS_CD4_PERC_NUM][HIST_NUM];
+		double probDeathAcuteOIUntreatedEarly[OI_NUM][PEDS_CD4_PERC_NUM][HIST_NUM];
+		double probDeathAcuteOITreatedLate[OI_NUM][CD4_NUM_STRATA][HIST_NUM];
+		double probDeathAcuteOIUntreatedLate[OI_NUM][CD4_NUM_STRATA][HIST_NUM];
 
 		//Peds BC5-BC14
 		double maxCD4Percentage[PEDS_AGE_EARLY_NUM];
@@ -1872,15 +1855,16 @@ public:
 		int HVLTestingIntervalPreARTEarly;
 		int HVLTestingIntervalPreARTLate;
 
-		//Peds BC26-BH38
-		int stageBoundsARTDeathRateRatioPeds[2];
-		double ARTDeathRateRatio[PEDS_AGE_CHILD_NUM][3];
+		//Peds BC25-BH34
+		int stageBoundsHIVDeathProbOnARTMultEarly[2];
+		double HIVDeathProbOnARTMultEarly[PEDS_CD4_PERC_NUM][3];
 		
-		//Peds BC42-BH51 
+		//Peds BC36-BH45 
 		int stageBoundsMonthlyOIProbOnARTMultEarly[2];
 		double monthlyOIProbOnARTMultEarly[PEDS_CD4_PERC_NUM][3];
 	
-		//Peds BC57-BQ62
+		//Peds BC50-BQ64
+		double HIVDeathProbOnARTMultLate[HIST_EXT_NUM][CD4_NUM_STRATA];
 		double monthlyOIProbOnARTMultLate[CD4_NUM_STRATA][OI_NUM];
 
 		/*Peds ART start policy class */
@@ -2149,8 +2133,8 @@ public:
 			double infantProphMajorToxProb;
 			double infantProphMajorToxQOLMod;
 			double infantProphMajorToxCost;
-			double infantProphMajorToxDeathRateRatio;
-			int infantProphMajorToxDeathRateRatioDuration;
+			double infantProphMajorToxProbDeath;
+			int infantProphMajorToxProbDeathDuration;
 			double infantProphMajorToxDeathCost;
 			bool infantProphMajorToxStopOnTox;
 			double infantProphMinorToxProb;
@@ -2222,25 +2206,20 @@ public:
 		//Adolescent K6-Z128
 		double monthlyCD4DeclineMean[CD4_NUM_STRATA][HVL_NUM_STRATA][ADOLESCENT_NUM_AGES];
 		double monthlyCD4DeclineStdDev[CD4_NUM_STRATA][HVL_NUM_STRATA][ADOLESCENT_NUM_AGES];
-		//Adolescent AV7-BA24
-		double HIVDeathRateRatio[CD4_NUM_STRATA][ADOLESCENT_NUM_AGES];
-		//Adolescent BE7-BE24
-		double ARTDeathRateRatio[ADOLESCENT_NUM_AGES];
-		//Adolescent AW28-BA45
-		double genericRiskDeathRateRatio[RISK_FACT_NUM][ADOLESCENT_NUM_AGES];
-		
-		//Adolescent AV49-BJ66
-		double acuteOIDeathRateRatio[CD4_NUM_STRATA][ADOLESCENT_NUM_AGES];
-		double acuteOIDeathRateRatioTB[CD4_NUM_STRATA][ADOLESCENT_NUM_AGES];
-		//Adolescent AW71-BA90
-		double severeOIHistDeathRateRatio[ADOLESCENT_NUM_AGES];
-		int severeOIHistEffectDuration;
-		double TB_OIHistDeathRateRatio[ADOLESCENT_NUM_AGES];
-		int TB_OIHistEffectDuration;
+		//Adolescent AW7-BL43
+		double HIVDeathProb[HIST_EXT_NUM][CD4_NUM_STRATA][ADOLESCENT_NUM_AGES];
+		int severeOIHistEffectDuration[ADOLESCENT_NUM_AGES];
+		double HIVDeathProbOnARTMult[CD4_NUM_STRATA][ADOLESCENT_NUM_AGES];
+		//Adolescent AV47-AZ64
+		double probDeathGenericRisk[RISK_FACT_NUM][ADOLESCENT_NUM_AGES];
 		
 		//Adolescent AE7-AR606
 		double monthlyOIProbOffART[CD4_NUM_STRATA][OI_NUM][HIST_NUM][ADOLESCENT_NUM_AGES];
 		double monthlyOIProbOnART[CD4_NUM_STRATA][OI_NUM][HIST_NUM][ADOLESCENT_NUM_AGES];
+		//Adolescent AW68-BK94
+		double probDeathFromOITreated[CD4_NUM_STRATA][OI_NUM][HIST_NUM];
+		double probDeathFromOIUntreated[CD4_NUM_STRATA][OI_NUM][HIST_NUM];
+
 
 	}; /* end AdolescentInputs */
 
@@ -2401,7 +2380,32 @@ private:
 	void readAdolescentARTInputs();
 	bool readAndSkipPast(const char* searchStr, FILE* file);
 	bool readAndSkipPast2(const char* searchStr1, const char *searchStr2, FILE *file);
+	/* optional function prints out a debugging file (.in_debug) to verify inputs have been read in correctly, called at the end of readInputs */
+	void printNewInputs();
 
+	void printRunSpecsInputs(FILE* printFile);
+	void printOutputInputs(FILE* printFile);
+	void printCohortInputs(FILE* printFile);
+	void printTreatmentInputsPart1(FILE* printFile);
+	void printTreatmentInputsPart2(FILE* printFile);
+	void printLTFUInputs(FILE* printFile);
+	void printHeterogeneityInputs(FILE* printFile);
+	void printSTIInputs(FILE* printFile);
+	void printProphInputs(FILE* printFile);
+	void printPedsProphInputs(FILE* printFile);
+	void printARTInputs(FILE* printFile);
+	void printNatHistInputs(FILE* printFile);
+	void printCHRMsInputs(FILE* printFile);
+	void printCostInputs(FILE* printFile);
+	void printTBInputs(FILE* printFile);
+	void printQOLInputs(FILE* printFile);
+	void printHIVTestInputs(FILE* printFile);
+	void printPedsInputs(FILE* printFile);
+	void printPedsARTInputs(FILE* printFile);
+	void printPedsCostInputs(FILE* printFile);
+	void printEIDInputs(FILE* printFile);
+	void printAdolescentInputs(FILE* printFile);
+	void printAdolescentARTInputs(FILE* printFile);
 };
 
 /* getRunSpecsInputs returns a const pointer to the RunSpecsInputs data class */

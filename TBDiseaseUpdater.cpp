@@ -118,94 +118,54 @@ void TBDiseaseUpdater::performMonthlyUpdates() {
 	// Roll for TB symptoms if it is past Momth 0 
 	if(patient->getGeneralState()->monthNum != 0)
 		rollForTBSymptoms();
-	//Add mortality risk for death from active TB, modified by time on successful or failed treatment where applicable
+	//Add mortality risk for death from active TB, modified by treatment success or failure where applicable
 	SimContext::TB_STATE currTBState = patient->getTBState()->currTrueTBDiseaseState;
 	if( currTBState == SimContext::TB_STATE_ACTIVE_PULM || currTBState == SimContext::TB_STATE_ACTIVE_EXTRAPULM){
-		double deathRateRatioTB = 1.0;
+		double probTBDeath = 0.0;
+		
 		if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG){
 			if (currTBState == SimContext::TB_STATE_ACTIVE_PULM)		
-				deathRateRatioTB = simContext->getTBInputs()->TBDeathRateRatioActivePulmHIVneg;
+				probTBDeath = simContext->getTBInputs()->probDeathActivePulmHIVNeg;
 			else
-				deathRateRatioTB = simContext->getTBInputs()->TBDeathRateRatioExtraPulmHIVneg;
+				probTBDeath = simContext->getTBInputs()->probDeathActiveExtraPulmHIVNeg;
 		}
 		// HIV positive patients
 		else{
+			SimContext::CD4_STRATA cd4Strata = patient->getDiseaseState()->currTrueCD4Strata;
 			if (currTBState == SimContext::TB_STATE_ACTIVE_PULM)
-				deathRateRatioTB = simContext->getTBInputs()->TBDeathRateRatioActivePulmHIVPos[patient->getDiseaseState()->currTrueCD4Strata];
+				probTBDeath = simContext->getTBInputs()->probDeathActivePulmHIVPos[cd4Strata];
 			else
-				deathRateRatioTB = simContext->getTBInputs()->TBDeathRateRatioExtraPulmHIVPos[patient->getDiseaseState()->currTrueCD4Strata];
+				probTBDeath = simContext->getTBInputs()->probDeathActiveExtraPulmHIVPos[cd4Strata];
 		}
-		// Modify by time on treatment and treatment outcome	
-		int timeOnTreatment = SimContext::NOT_APPL;
-		bool treatmentSuccess = false;
-		// Check if patient recently stopped treatment due to LTFU while in an active state and still has protection from mortality
-		if(patient->getTBState()->hasIncompleteTreatment){
+
+		//Modify by protection from treatment if applicable
+		if(patient->getTBState()->hasIncompleteTreatment ){
 			if(patient->getGeneralState()->monthNum <= patient->getTBState()->monthOfMortEfficacyStop){
-				timeOnTreatment = patient->getTBState()->previousTreatmentDuration;
-				if(patient->getTBState()->treatmentSuccess)
-					treatmentSuccess = true;
-			}		
-		}
-		// Check if currently on treatment
+				if(patient->getTBState()->treatmentSuccess){
+					probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentSuccess);
+				}
+				else{
+					probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentFailure);
+				}	
+			}
+		} 
 		else{
-			if (patient->getTBState()->isOnTreatment){
-				timeOnTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentStart;
-				if(patient->getTBState()->treatmentSuccess)
-					treatmentSuccess = true;
+			bool onTreatment = patient->getTBState()->isOnTreatment|| patient->getTBState()->isOnEmpiricTreatment;
+			bool treatmentSuccess = false;
+
+			if (patient->getTBState()->isOnTreatment && patient->getTBState()->treatmentSuccess)
+				treatmentSuccess = true;
+			if (patient->getTBState()->isOnEmpiricTreatment && patient->getTBState()->empiricTreatmentSuccess)
+				treatmentSuccess = true;
+
+			if (onTreatment){
+				if(treatmentSuccess)
+					probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentSuccess);
+				else
+					probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentFailure);
 			}
-			else if(patient->getTBState()->isOnEmpiricTreatment){
-				timeOnTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfEmpiricTreatmentStart;
-				if(patient->getTBState()->empiricTreatmentSuccess)
-					treatmentSuccess = true; 
-			}
-		}	
-		if(timeOnTreatment != SimContext::NOT_APPL){
-			double deathRateRatioTx = 1.0;
-			// Apply TB treatment death rate ratios based on number of months of treatment completed and treatment outcome
-			if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG){
-				if(treatmentSuccess){
-					deathRateRatioTx = simContext->getTBInputs()->TBDeathRateRatioTreatmentSuccessHIVNeg[2];
-					for (int i = 0; i < 2; i++) {
-						if (timeOnTreatment <= simContext->getTBInputs()->TBDeathRateRatioTxSuccessBounds[i]) {
-							deathRateRatioTx = simContext->getTBInputs()->TBDeathRateRatioTreatmentSuccessHIVNeg[i];
-							break;
-						}	
-					}
-				}	
-				else{
-					deathRateRatioTx = simContext->getTBInputs()->TBDeathRateRatioTreatmentFailureHIVNeg[2];
-					for (int i = 0; i < 2; i++) {
-						if (timeOnTreatment <= simContext->getTBInputs()->TBDeathRateRatioTxFailureBounds[i]) {
-							deathRateRatioTx = simContext->getTBInputs()->TBDeathRateRatioTreatmentFailureHIVNeg[i];
-							break;
-						}	
-					}
-				}
-			}
-			// HIV positive
-			else{
-				if(treatmentSuccess){
-					deathRateRatioTx = simContext->getTBInputs()->TBDeathRateRatioTreatmentSuccessHIVPos[2][patient->getDiseaseState()->currTrueCD4Strata];
-					for (int i = 0; i < 2; i++) {
-						if (timeOnTreatment <= simContext->getTBInputs()->TBDeathRateRatioTxSuccessBounds[i]) {
-							deathRateRatioTx = simContext->getTBInputs()->TBDeathRateRatioTreatmentSuccessHIVPos[i][patient->getDiseaseState()->currTrueCD4Strata];
-							break;
-						}	
-					}
-				}	
-				else{
-					deathRateRatioTx = simContext->getTBInputs()->TBDeathRateRatioTreatmentFailureHIVPos[2][patient->getDiseaseState()->currTrueCD4Strata];
-					for (int i = 0; i < 2; i++) {
-						if (timeOnTreatment <= simContext->getTBInputs()->TBDeathRateRatioTxFailureBounds[i]) {
-							deathRateRatioTx = simContext->getTBInputs()->TBDeathRateRatioTreatmentFailureHIVPos[i][patient->getDiseaseState()->currTrueCD4Strata];
-							break;
-						}	
-					}
-				}
-			}
-			deathRateRatioTB *= deathRateRatioTx;
 		}
-		
+
 		// Modify by calendar month multiplier for the time period if enabled
 		if(simContext->getTBInputs()->natHistMultType == SimContext::TB_MULT_MORTALITY){
 			int period = 0;
@@ -215,10 +175,11 @@ void TBDiseaseUpdater::performMonthlyUpdates() {
 					break;
 				}
 			}	
-			deathRateRatioTB *= simContext->getTBInputs()->natHistMultTime[period];
-		}
-		if (deathRateRatioTB > 1.0) {
-			addMortalityRisk(SimContext::DTH_ACTIVE_TB, deathRateRatioTB);
+			probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->natHistMultTime[period]);
+		}	
+
+		if(probTBDeath > 0){
+			addMortalityRisk(SimContext::DTH_ACTIVE_TB, probTBDeath);
 		}	
 	}
 }
@@ -353,12 +314,12 @@ void TBDiseaseUpdater::rollForTBActivation() {
 			double randNum = CepacUtil::getRandomDouble(140070, patient);
 			if ((randNum < tbInputs->tbProphInputs[prophNum].probResistanceInActiveStates) &&
 				(tbStrain < SimContext::TB_STRAIN_XDR)) {
-					increaseTBDrugResistance(false);
-					SimContext::TB_STRAIN newTBStrain = patient->getTBState()->currTrueTBResistanceStrain;
-					if (patient->getGeneralState()->tracingEnabled) {
-						tracer->printTrace(1, "**%d TB PROPH INCR RESIST %s;\n",
-							patient->getGeneralState()->monthNum, SimContext::TB_STRAIN_STRS[newTBStrain]);
-					}
+				increaseTBDrugResistance(false);
+				SimContext::TB_STRAIN newTBStrain = patient->getTBState()->currTrueTBResistanceStrain;
+				if (patient->getGeneralState()->tracingEnabled) {
+					tracer->printTrace(1, "**%d TB PROPH INCR RESIST %s;\n",
+					patient->getGeneralState()->monthNum, SimContext::TB_STRAIN_STRS[newTBStrain]);
+				}
 			}
 		}
 
@@ -560,7 +521,7 @@ void TBDiseaseUpdater::rollForInfection(SimContext::TB_STATE tbState) {
 		//Note that, although these TB states are all being reinfected, if the original tbState is Latent TB their TB state will not actually change. They may, however, have drawn a different drug resistance strain. 
 		else{
 			setTBDiseaseState(SimContext::TB_STATE_LATENT, true, SimContext::TB_INFECT_REINFECT, tbState);
-		}
+		}	
 		setTBSelfCure(false);
 
 		//Roll for getting immune reactive tracker status if not already
@@ -605,8 +566,8 @@ void TBDiseaseUpdater::rollForRelapse(SimContext::TB_STATE tbState) {
 	float treatMult = 1.0;
 	if (patient->getTBState()->hasStoppedTreatmentOrEmpiric){
 		timeSinceTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentOrEmpiricStop;
-			timeSinceInitTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfInitialTreatmentStop;
-		}
+		timeSinceInitTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfInitialTreatmentStop;
+	}
 
 	// Check whether they are within the duration for the treatment relapse rate multiplier
 	int treatNum = patient->getTBState()->mostRecentTreatNum;

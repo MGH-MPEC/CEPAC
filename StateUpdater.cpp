@@ -970,7 +970,7 @@ void StateUpdater::setInitialPrEPParams(){
  *
  * \param prepProb a double indicating the probability of PrEP uptake calculated for this risk level
  * \param risk a SimContext::HIV_BEHAV indicating the patient's HIV risk level
- *
+ * 
   **/
 void StateUpdater::updatePrEPProbLogging(double prepProb, SimContext::HIV_BEHAV risk){
     RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
@@ -2904,8 +2904,8 @@ void StateUpdater::setARTToxicity(const SimContext::ARTToxicityEffect &toxEffect
 			const SimContext::ARTToxicityEffect *severeToxEffect = patient->artState.severeToxicityEffect;
 			const SimContext::ARTInputs::ARTToxicity &severeToxInputs = simContext->getARTInputs(severeToxEffect->ARTRegimenNum)->toxicity[severeToxEffect->ARTSubRegimenNum][severeToxEffect->toxSeverityType][severeToxEffect->toxNum];
 			if ((toxEffect.toxSeverityType > severeToxEffect->toxSeverityType) ||
-				(toxInputs.chronicToxDeathRateRatio > severeToxInputs.chronicToxDeathRateRatio) ||
-				(toxInputs.acuteMajorToxDeathRateRatio > severeToxInputs.acuteMajorToxDeathRateRatio) ||
+				(toxInputs.probDeathChronicToxicity > severeToxInputs.probDeathChronicToxicity) ||
+				(toxInputs.probAcuteDeathMajorToxicity  > severeToxInputs.probAcuteDeathMajorToxicity) ||
 				(simContext->getQOLInputs()->QOLCalculationType != SimContext::ADD && toxInputs.QOLModifier < severeToxInputs.QOLModifier) ||
 				(simContext->getQOLInputs()->QOLCalculationType == SimContext::ADD && toxInputs.QOLModifier > severeToxInputs.QOLModifier)) {
 					patient->artState.severeToxicityEffect = &toxEffect;
@@ -3119,7 +3119,7 @@ void StateUpdater::setTBDiseaseState(SimContext::TB_STATE newTBState, bool isInf
 		if (newTBState == SimContext::TB_STATE_PREV_TREATED || newTBState == SimContext::TB_STATE_TREAT_DEFAULT){
 			patient->tbState.observedHistActiveTBAtEntry = true;
 		}
-	}
+	}	
 	if (newTBState != SimContext::TB_STATE_UNINFECTED)
 		tbStrain = patient->tbState.currTrueTBResistanceStrain;
 
@@ -3659,7 +3659,7 @@ void StateUpdater::performTBDiagnosis(int currIndex, bool atInit){
 		}
 
 		updateTBDiagnosticResults(posFinalResult);
-			
+		
 		//roll for linkage
 		if (posFinalResult){
 			patient->tbState.monthOfTBPosDiagnosis = patient->generalState.monthNum;
@@ -3731,6 +3731,7 @@ void StateUpdater::performTBDiagnosis(int currIndex, bool atInit){
 					setDetectedHIVState(true, SimContext::HIV_DET_TB);
 					setLinkedState(true, SimContext::HIV_DET_TB);
 				}
+
 				// Set next month as a clinic visit
 				scheduleInitialClinicVisit(patient->generalState.monthNum +1);
 				if (patient->generalState.tracingEnabled){
@@ -3865,7 +3866,7 @@ void StateUpdater::setTBProphToxicity(bool isMajor) {
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	// Update the patient state and statistics for a major toxicity
 	if (isMajor){
-		patient->tbState.hasMajorProphToxicity = true;
+		patient->tbState.hasMajorProphToxicity = true; 
 		runStats->tbStats.numProphMajorToxicity[prophNum]++;
 		if (currTime) {
 			currTime->numTBProphMajorTox[prophNum]++;
@@ -4569,8 +4570,9 @@ void StateUpdater::setTrueCHRMsState(int chrmNum, bool hasCHRM, bool isInitial, 
 void StateUpdater::setInitialOIHistory(bool hasHistory[SimContext::OI_NUM]) {
 	patient->diseaseState.typeTrueOIHistory = SimContext::HIST_EXT_N;
 	patient->diseaseState.monthOfFirstOI = SimContext::NOT_APPL;
+	patient->diseaseState.lastMonthMildOI = SimContext::NOT_APPL;
+	patient->diseaseState.lastMonthSevereOI = SimContext::NOT_APPL;
 	for (int i = 0; i < SimContext::OI_NUM; i++) {
-		patient->diseaseState.lastMonthSevereOI[i] = SimContext::NOT_APPL;
 		patient->diseaseState.hasTrueOIHistory[i] = hasHistory[i];
 		if (hasHistory[i]) {
 			if (simContext->getRunSpecsInputs()->severeOIs[i]) {
@@ -4593,10 +4595,13 @@ void StateUpdater::setOIHistory() {
 		patient->diseaseState.hasTrueOIHistory[oiType] = true;
 		if (simContext->getRunSpecsInputs()->severeOIs[oiType]) {
 			patient->diseaseState.typeTrueOIHistory = SimContext::HIST_EXT_SEVR;
-			patient->diseaseState.lastMonthSevereOI[oiType] = patient->generalState.monthNum;
+			patient->diseaseState.lastMonthSevereOI = patient->generalState.monthNum;
 		}
-		else if (patient->diseaseState.typeTrueOIHistory != SimContext::HIST_EXT_SEVR) {
-			patient->diseaseState.typeTrueOIHistory = SimContext::HIST_EXT_MILD;
+		else {
+			patient->diseaseState.lastMonthMildOI = patient->generalState.monthNum;
+			if (patient->diseaseState.typeTrueOIHistory != SimContext::HIST_EXT_SEVR) {
+				patient->diseaseState.typeTrueOIHistory = SimContext::HIST_EXT_MILD;
+			}
 		}
 	}
 } /* end setOIHistory */
@@ -4698,18 +4703,18 @@ void StateUpdater::clearMortalityRisks() {
 	patient->diseaseState.mortalityRisks.clear();
 } /* end clearMortalityRisks */
 
-/** \brief addMortalityRisk adds a new risk of death and its death rate ratio for the current month
+/** \brief addMortalityRisk adds a new risk of death for the month
  *
  * \param causeOfDeath a SimContext::DTH_CAUSES indicating the new risk of death
- * \param deathRateRatio a double representing the ratio of the death rate for those with the risk to the death rate for those without the risk
+ * \param probDeath a double representing the probability of death due to the new cause
  * \param costDeath a double representing the cost accrued by this type of death
  **/
-void StateUpdater::addMortalityRisk(SimContext::DTH_CAUSES causeOfDeath, double deathRateRatio, double costDeath) {
-	SimContext::MortalityRisk deathRisk;
-	deathRisk.causeOfDeath = causeOfDeath;
-	deathRisk.deathRateRatio = deathRateRatio;
-	deathRisk.costDeath = costDeath;
-	patient->diseaseState.mortalityRisks.push_back(deathRisk);
+void StateUpdater::addMortalityRisk(SimContext::DTH_CAUSES causeOfDeath, double probDeath, double costDeath) {
+		SimContext::MortalityRisk deathRisk;
+		deathRisk.causeOfDeath = causeOfDeath;
+		deathRisk.probDeath = probDeath;
+		deathRisk.costDeath = costDeath;
+		patient->diseaseState.mortalityRisks.push_back(deathRisk);
 } /* end addMortalityRisk */
 
 /** \brief setCauseOfDeath updates the patient state to reflect that death has occurred
@@ -4867,7 +4872,7 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 			currTime->numDeathsWithoutCHRMsType[patient->diseaseState.causeOfDeath]++;
 			currTime->numDeathsWithoutCHRMs++;
 		}
-		
+
 		// TB death stats
 		if(simContext->getTBInputs()->enableTB){
 			bool unfavorableIndex[SimContext::TB_NUM_UNFAVORABLE];
@@ -4927,12 +4932,12 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 					break;
 				}
 			}
-			if (patient->monitoringState.hadPrevClinicVisit){				
+			if (patient->monitoringState.hadPrevClinicVisit){
 				currTime->numDeathsHIVPosHadClinicVisit++;
 			}
 			else {
 				currTime->numDeathsHIVPosNeverVisitedClinic++;
-			}			
+			}
 			if (patient->monitoringState.careState == SimContext::HIV_CARE_IN_CARE || patient->monitoringState.careState == SimContext::HIV_CARE_RTC){
 				if (patient->artState.isOnART){
 					currTime->totalDeathsOnART++;
@@ -4954,7 +4959,7 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 				else {
 					currTime->numDeathsWhileLostPostART++;
 				}
-			}
+			}	
 		} // end if patient is HIV positive
 		else{
 			currTime->numDeathsUninfected++;
@@ -7285,11 +7290,11 @@ void StateUpdater::updateOIHistoryLogging() {
 
 /** \brief updateStartMonthHIVNeg updates the number of people who were HIV neg at start of Month*/
 void StateUpdater::updateStartMonthHIVNeg() {
-	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
-	if (currTime) {
-		currTime->debugNumHIVNegAtStartMonth++;
-		if (simContext->getCohortInputs()->useDynamicTransm && simContext->getCohortInputs()->updateDynamicTransmInc){
-			currTime->dynamicNumHIVNegAtStartMonth++;
+		RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+		if (currTime) {
+			currTime->debugNumHIVNegAtStartMonth++;
+			if (simContext->getCohortInputs()->useDynamicTransm && simContext->getCohortInputs()->updateDynamicTransmInc){
+				currTime->dynamicNumHIVNegAtStartMonth++;
 		}
 	}
 } /* end updateStartMonthHIVNeg */
@@ -8033,7 +8038,7 @@ void StateUpdater::incrementCostsCommon(const double *costArray, double percent,
 /** \brief incrementCostsTBCommon increases all tb cost stats that are independent of the type of cost
  *
  * overloaded to take in either a single cost value or a COST_NUM_TYPES sized array of costs
- *
+ * 
  * This cost will be discounted
  *
  *  \param cost a double representing the cost to be added

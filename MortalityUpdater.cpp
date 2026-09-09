@@ -19,376 +19,317 @@ void MortalityUpdater::performInitialUpdates() {
 /** \brief performMonthlyUpdates perform all of the state and statistics updates for a simulated month */
 void MortalityUpdater::performMonthlyUpdates() {
 	const SimContext::NatHistInputs *natHist = simContext->getNatHistInputs();
+
+	/** For adults, add the mortality risk from background mortality */
+	double probDeathBackgroundMort = 0.0;
 	SimContext::GENDER_TYPE gender = patient->getGeneralState()->gender;
 	SimContext::PEDS_AGE_CAT pedsAgeCat = patient->getPedsState()->ageCategoryPediatrics;
-	int ageYears = patient->getGeneralState()->ageMonths / 12;
-	int monthNum = patient->getGeneralState()->monthNum;
-	double backgroundDeathRate;
-	double deathRateRatioHIV = 1.0;
-	double OIHistDeathRateRatio = 1.0;
-	double maxOIHistDeathRateRatio = 1.0;
-	
-	// if the patient's age is greater than the maximum allowed, death occurs and the cause is set as background mortality 
-	if (ageYears > SimContext::AGE_MAXIMUM){
-		/* set unfavorable outcome for TB if death occurs during initial treatment*/
-		if (simContext->getTBInputs()->enableTB){
-			if ((patient->getTBState()->isOnTreatment || patient->getTBState()->isOnEmpiricTreatment) && !patient->getTBState()->everHadNonInitialTreatmentOrEmpiric)
-				setTBUnfavorableOutcome(SimContext::TB_UNFAVORABLE_DEATH);
-		}
-		setCauseOfDeath(SimContext::DTH_BKGD_MORT);
-		return;
-	}
 
-	// Add mortality risks for adolescents
-	if (patient->getGeneralState()->isAdolescent){
-		backgroundDeathRate = natHist->monthlyBackgroundDeathRate[gender][ageYears];
-		// Adjust background mortality by overall modifier if applicable
-		if (simContext->getNatHistInputs()->backgroundMortModifierType== SimContext::MORT_MOD_INCREMENTAL){
-			//Incremental method increments probability of death in proportion to the probability of not dying to ensure it stays less than or equal to 1
-			double extraBackgroundMortRisk = simContext->getNatHistInputs()->backgroundMortModifier;
-			//Convert rate to prob first
-			double probDeathBackgroundMort = CepacUtil::rateToProb(backgroundDeathRate);
-			probDeathBackgroundMort =probDeathBackgroundMort + extraBackgroundMortRisk - (probDeathBackgroundMort*extraBackgroundMortRisk);
-			probDeathBackgroundMort = max(probDeathBackgroundMort, 0.0);
-			// Do data validation check here since it can't be done in the input sheet
-			if(probDeathBackgroundMort < 1.0){
-				backgroundDeathRate = CepacUtil::probToRate(probDeathBackgroundMort);
+	int ageYears = patient->getGeneralState()->ageMonths / 12;
+	if (ageYears > SimContext::AGE_MAXIMUM) {
+		probDeathBackgroundMort = 1.0;
+	}
+	else{	
+		if (pedsAgeCat >= SimContext::PEDS_AGE_LATE) {
+			// Use the adult lifetables for probability of background mortality
+			probDeathBackgroundMort = natHist->monthlyBackgroundDeathProb[gender][ageYears];
+						}
+		else {
+			// Use the pediatrics lifetables for early childhood
+			if (simContext->getPedsInputs()->useExposedUninfectedDefs && patient->getDiseaseState()->useHEUMortality)
+				probDeathBackgroundMort = simContext->getPedsInputs()->backgroundDeathProbExposedUninfectedEarly[gender][pedsAgeCat];
+			else
+				probDeathBackgroundMort = simContext->getPedsInputs()->backgroundDeathProbEarly[gender][pedsAgeCat];
+		}
+
+		if (pedsAgeCat < SimContext::PEDS_AGE_LATE){
+			/** - Modify by maternal mortality rate multiplier */
+			if (!patient->getPedsState()->isMotherAlive && patient->getGeneralState()->monthNum < patient->getPedsState()->monthOfMaternalDeath+simContext->getPedsInputs()->durationBackgroundMorthMultMaternalDeathEarly) {
+				double rateMult = simContext->getPedsInputs()->backgroundMortMultiplierMaternalDeathEarly;
+				probDeathBackgroundMort = CepacUtil::probRateMultiply(probDeathBackgroundMort, rateMult);
+			}
+			/** - Modify by replacement fed mortality rate multiplier */
+			// Modify by replacement feeding death rate ratios if applicable - only if the mother is alive, to avoid the potential for applying both this and the maternal mortality rate multiplier in the same month
+			if (patient->getPedsState()->isMotherAlive && patient->getPedsState()->breastfeedingStoppedEarly && (patient->getGeneralState()->monthNum < patient->getPedsState()->monthOfReplacementFeedingStart + simContext->getPedsInputs()->durationBackgroundMortMultReplacementFedEarly)) {
+				double rateMult = simContext->getPedsInputs()->backgrounddMortMultiplierReplacementFedEarly;
+				probDeathBackgroundMort = CepacUtil::probRateMultiply(probDeathBackgroundMort, rateMult);
 			}
 		}
-		else if (simContext->getNatHistInputs()->backgroundMortModifierType == SimContext::MORT_MOD_MULT){
-			backgroundDeathRate *= simContext->getNatHistInputs()->backgroundMortModifier;
-		}	
-		// Add background mortality, using adult inputs from the NatHist tab
-		addMortalityRisk(SimContext::DTH_BKGD_MORT, backgroundDeathRate);
-		// Add risk of death from the generic risk factors if applicable
-		for (int i = 0; i < SimContext::RISK_FACT_NUM; i++){
-			if (patient->getGeneralState()->hasRiskFactor[i] && simContext->getAdolescentInputs()->genericRiskDeathRateRatio[i][getAgeCategoryAdolescent()] > 1.0) {
-				addMortalityRisk((SimContext::DTH_CAUSES)(SimContext::DTH_RISK_1 + i),simContext->getAdolescentInputs()->genericRiskDeathRateRatio[i][getAgeCategoryAdolescent()]);
+		else if (pedsAgeCat == SimContext::PEDS_AGE_LATE){
+			/** - Modify by maternal mortality rate multiplier */
+			if (!patient->getPedsState()->isMotherAlive && patient->getGeneralState()->monthNum < patient->getPedsState()->monthOfMaternalDeath+simContext->getPedsInputs()->durationBackgroundMortMultMaternalDeathLate) {
+				double rateMult = simContext->getPedsInputs()->backgroundMortMultiplierMaternalDeathLate;
+				probDeathBackgroundMort = CepacUtil::probRateMultiply(probDeathBackgroundMort, rateMult);
+			}	
+		}
+	}	
+
+	// Adjust background mortality by overall modifier if enabled
+	if (simContext->getNatHistInputs()->backgroundMortModifierType== SimContext::MORT_MOD_INCREMENTAL){
+		//Incremental method increments probability in proportion to the probability of not dying to ensure it stays less than or equal to 1
+        double extraBackgroundMortRisk = simContext->getNatHistInputs()->backgroundMortModifier;
+
+       probDeathBackgroundMort =probDeathBackgroundMort + extraBackgroundMortRisk - (probDeathBackgroundMort*extraBackgroundMortRisk);
+       probDeathBackgroundMort = max(probDeathBackgroundMort, 0.0);
+
+	}
+	else if (simContext->getNatHistInputs()->backgroundMortModifierType == SimContext::MORT_MOD_RATE_MULT){
+		//With this method, the modifier is a rate multiplier
+		probDeathBackgroundMort = CepacUtil::probRateMultiply(probDeathBackgroundMort, simContext->getNatHistInputs()->backgroundMortModifier);
+	}
+	if(probDeathBackgroundMort > 0)	{
+		addMortalityRisk(SimContext::DTH_BKGD_MORT, probDeathBackgroundMort);
+	}	
+	
+	/** If HIV-positive, calculate probability of HIV death */
+	if (patient->getDiseaseState()->infectedHIVState != SimContext::HIV_INF_NEG) {
+		/** - Determine prob of HIV death */
+		double probDeathHIV = 0.0;
+		SimContext::HIST_EXT oiHistory = patient->getDiseaseState()->typeTrueOIHistory;
+		SimContext::PEDS_AGE_CAT pedsAgeCat = patient->getPedsState()->ageCategoryPediatrics;
+		if (patient->getGeneralState()->isAdolescent){
+			/** - Use the adolescent probability of HIV death */
+			int ageCatAdolescent = getAgeCategoryAdolescent();
+			SimContext::CD4_STRATA currCD4 = patient->getDiseaseState()->currTrueCD4Strata;
+			SimContext::CD4_STRATA minCD4 = patient->getDiseaseState()->minTrueCD4Strata;
+			SimContext::HIST_EXT oiHistToUse = SimContext::HIST_EXT_N;
+			
+			if(patient->getGeneralState()->monthNum > 0){
+				if(patient->getGeneralState()->monthNum - patient->getDiseaseState()->lastMonthSevereOI <= simContext->getAdolescentInputs()->severeOIHistEffectDuration[ageCatAdolescent]){
+					oiHistToUse = oiHistory;
+				}
+			}	
+			/** - Account for HIV death fraction of benefit */
+			double fractionOfBenefit = simContext->getRunSpecsInputs()->deathFractionOfBenefit[SimContext::DTH_HIV];
+			
+			double probDeathCurrCD4 = simContext->getAdolescentInputs()->HIVDeathProb[oiHistToUse][currCD4][ageCatAdolescent];
+			double probDeathMinCD4 = simContext->getAdolescentInputs()->HIVDeathProb[oiHistToUse][minCD4][ageCatAdolescent];
+
+			probDeathHIV = fractionOfBenefit * probDeathCurrCD4 +
+					(1 - fractionOfBenefit) * probDeathMinCD4;
+
+			/** - Adjust for ART effect */
+			if (patient->getARTState()->applyARTEffect) {
+				double rateMult = simContext->getAdolescentInputs()->HIVDeathProbOnARTMult[currCD4][ageCatAdolescent];
+				/** - Adjust multiplier between full ART effect and no ART effect according to the factor from the ART response type */
+				rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}
 		}
-		// If the adolescent is HIV positive, add the risk of death from HIV
-		if (patient->getDiseaseState()->infectedHIVState != SimContext::HIV_INF_NEG){
-			SimContext::CD4_STRATA currCD4Strata = patient->getDiseaseState()->currTrueCD4Strata;
-			deathRateRatioHIV = simContext->getAdolescentInputs()->HIVDeathRateRatio[currCD4Strata][getAgeCategoryAdolescent()];
-			//  Modify by ART death rate ratio if applicable, adjusting for adherence first
-			if (patient->getARTState()->applyARTEffect){
-				double ARTDeathRateRatio = simContext->getAdolescentInputs()->ARTDeathRateRatio[getAgeCategoryAdolescent()];
-				ARTDeathRateRatio = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - ARTDeathRateRatio));
-				deathRateRatioHIV *= ARTDeathRateRatio;
+		else if (pedsAgeCat == SimContext::PEDS_AGE_ADULT) {
+			/** - Use the adult probability of HIV death */
+			SimContext::CD4_STRATA currCD4 = patient->getDiseaseState()->currTrueCD4Strata;
+			SimContext::CD4_STRATA minCD4 = patient->getDiseaseState()->minTrueCD4Strata;
+			/** - Account for HIV death fraction of benefit */
+			double fractionOfBenefit = simContext->getRunSpecsInputs()->deathFractionOfBenefit[SimContext::DTH_HIV];
+
+			SimContext::HIST_EXT oiHistToUse = SimContext::HIST_EXT_N;
+			if(patient->getGeneralState()->monthNum > 0){
+				if(patient->getGeneralState()->monthNum - patient->getDiseaseState()->lastMonthSevereOI <= simContext->getNatHistInputs()->severeOIHistEffectDuration[currCD4]){
+					oiHistToUse = oiHistory;
+				}
+			}	
+
+			double probDeathCurrCD4 = natHist->HIVDeathProbOffART[oiHistToUse][currCD4];
+			double probDeathMinCD4 = natHist->HIVDeathProbOffART[oiHistToUse][minCD4];
+			probDeathHIV = fractionOfBenefit * probDeathCurrCD4 +
+					(1 - fractionOfBenefit) * probDeathMinCD4;
+			/** - Adjust for ART effect */
+			if (patient->getARTState()->applyARTEffect) {
+				double rateMult = simContext->getNatHistInputs()->HIVDeathProbOnARTMult[oiHistToUse][currCD4];
+				/** - Adjust multiplier between full ART effect and no ART effect according to the factor from the ART response type */
+				rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}
-			// Check for severe OI history in the HIV positive adolescents and modify the HIV death rate ratio by the maximum of any applicable severe OI history death rate ratios
-			for(int oiType = 0; oiType < SimContext::OI_NUM; oiType++){
-				// Check for a history of the OI and whether the OI is designated as severe
-				if(patient->getDiseaseState()->hasTrueOIHistory[oiType] &&  simContext->getRunSpecsInputs()->severeOIs[oiType]){
-					int monthsSince = monthNum - patient->getDiseaseState()->lastMonthSevereOI[oiType];
-					// Check if this is TB being modeled as a severe OI when the TB tab is not enabled 
-					if(!simContext->getTBInputs()->enableTB && simContext->getRunSpecsInputs()->OIsIncludeTB && oiType==0){
-						if(monthNum > 0 && monthsSince <=  simContext->getAdolescentInputs()->TB_OIHistEffectDuration){
-							OIHistDeathRateRatio = simContext->getAdolescentInputs()->TB_OIHistDeathRateRatio[getAgeCategoryAdolescent()];
-							maxOIHistDeathRateRatio = max(maxOIHistDeathRateRatio, OIHistDeathRateRatio);
-						}
-					}	
-					// Otherwise, it is a regular severe OI
-					else{	
-						if(monthNum > 0 && monthsSince <=  simContext->getAdolescentInputs()->severeOIHistEffectDuration){				
-							OIHistDeathRateRatio = simContext->getAdolescentInputs()->severeOIHistDeathRateRatio[getAgeCategoryAdolescent()];
-							maxOIHistDeathRateRatio = max(maxOIHistDeathRateRatio, OIHistDeathRateRatio);		
-						}
-					}
+		}
+		else if (pedsAgeCat == SimContext::PEDS_AGE_LATE) {
+			// Use the late childhood probability of HIV death
+			SimContext::CD4_STRATA currCD4 = patient->getDiseaseState()->currTrueCD4Strata;
+			SimContext::HIST_EXT oiHistToUse = SimContext::HIST_EXT_N;
+			// Special handling is required if they have recently had a mild OI, either since model start or before model entry
+			bool hadRecentMildOI = false;
+			if(patient->getDiseaseState()->lastMonthMildOI != SimContext::NOT_APPL || oiHistory == SimContext::HIST_EXT_MILD){
+				if(patient->getGeneralState()->monthNum - patient->getDiseaseState()->lastMonthMildOI <= simContext->getPedsInputs()->mildOIHistEffectDurationLate[currCD4]) {
+					hadRecentMildOI = true;
 				}
 			}
-			deathRateRatioHIV *= maxOIHistDeathRateRatio;
-			if (deathRateRatioHIV > 1.0) {
-				addMortalityRisk(SimContext::DTH_HIV, deathRateRatioHIV);
-			}	
-		}	
-	}	
-	// Add mortality risks for adults
-	else if(pedsAgeCat == SimContext::PEDS_AGE_ADULT){
-		backgroundDeathRate = natHist->monthlyBackgroundDeathRate[gender][ageYears];
-		// Adjust background mortality by overall modifier if applicable
-		if (simContext->getNatHistInputs()->backgroundMortModifierType== SimContext::MORT_MOD_INCREMENTAL){
-			//Incremental method increments probability of death in proportion to the probability of not dying to ensure it stays less than or equal to 1
-			double extraBackgroundMortRisk = simContext->getNatHistInputs()->backgroundMortModifier;
-			//Convert rate to prob first
-			double probDeathBackgroundMort = CepacUtil::rateToProb(backgroundDeathRate);
-			probDeathBackgroundMort =probDeathBackgroundMort + extraBackgroundMortRisk - (probDeathBackgroundMort*extraBackgroundMortRisk);
-			probDeathBackgroundMort = max(probDeathBackgroundMort, 0.0);
-			// Do data validation check here since it can't be done in the input sheet
-			if(probDeathBackgroundMort < 1.0){
-				backgroundDeathRate = CepacUtil::probToRate(probDeathBackgroundMort);
-			}
-		}
-		else if (simContext->getNatHistInputs()->backgroundMortModifierType == SimContext::MORT_MOD_MULT){
-			backgroundDeathRate *= simContext->getNatHistInputs()->backgroundMortModifier;
-		}	
-		// Add background mortality 
-		addMortalityRisk(SimContext::DTH_BKGD_MORT, backgroundDeathRate);
-		// Add risk of death from the generic risk factors if applicable
-		for (int i = 0; i < SimContext::RISK_FACT_NUM; i++){
-			if (patient->getGeneralState()->hasRiskFactor[i] && natHist->genericRiskDeathRateRatio[i] > 1.0) {
-				addMortalityRisk((SimContext::DTH_CAUSES)(SimContext::DTH_RISK_1 + i), natHist->genericRiskDeathRateRatio[i]);
-			}
-		}
-		// If the patient is HIV positive, add the risk of death from HIV 
-		if (patient->getDiseaseState()->infectedHIVState != SimContext::HIV_INF_NEG){
-			SimContext::CD4_STRATA currCD4Strata = patient->getDiseaseState()->currTrueCD4Strata;
-			deathRateRatioHIV = natHist->HIVDeathRateRatio[currCD4Strata];
-			//  Modify by ART death rate ratio if applicable
-			if (patient->getARTState()->applyARTEffect){
-				double ARTDeathRateRatio = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - natHist->ARTDeathRateRatio));
-				deathRateRatioHIV *= ARTDeathRateRatio;
-			}
-			// Check for severe OI history in the HIV positive patients and modify the HIV death rate ratio by the maximum of any applicable severe OI history death rate ratios
-			for(int oiType=0; oiType <SimContext::OI_NUM; oiType++){
-				// Check for a history of the OI and whether the OI is designated as severe
-				if(patient->getDiseaseState()->hasTrueOIHistory[oiType] && simContext->getRunSpecsInputs()->severeOIs[oiType]){
-					int monthsSince = monthNum - patient->getDiseaseState()->lastMonthSevereOI[oiType];
-					// Check if this is TB being modeled as a severe OI when the TB tab is not enabled 
-					if(!simContext->getTBInputs()->enableTB && simContext->getRunSpecsInputs()->OIsIncludeTB && oiType==0){
-						if(monthNum > 0 && monthsSince <=natHist->TB_OIHistEffectDuration){
-							OIHistDeathRateRatio = natHist->TB_OIHistDeathRateRatio;
-							maxOIHistDeathRateRatio = max(maxOIHistDeathRateRatio, OIHistDeathRateRatio);
-						}
+			// Modify by recent OIs
+			if(patient->getGeneralState()->monthNum > 0){
+				if((oiHistory == SimContext::HIST_EXT_SEVR) && (patient->getGeneralState()->monthNum - patient->getDiseaseState()->lastMonthSevereOI <= simContext->getPedsInputs()->severeOIHistEffectDurationLate[currCD4])){
+					// If the patient recently had both a severe and a mild OI, use the maximum of the post-mild and post-severe OI probabilities of HIV death
+					if(hadRecentMildOI && 
+					(simContext->getPedsInputs()->probDeathHIVLate[SimContext::HIST_EXT_SEVR][currCD4] < 
+					simContext->getPedsInputs()->probDeathHIVLate[SimContext::HIST_EXT_MILD][currCD4])){
+						oiHistToUse = SimContext::HIST_EXT_MILD;
 					}
-					// Otherwise, it is a regular severe OI
 					else{
-						if(monthNum > 0 && monthsSince <=natHist->severeOIHistEffectDuration){					
-							OIHistDeathRateRatio = natHist->severeOIHistDeathRateRatio;
-							maxOIHistDeathRateRatio = max(maxOIHistDeathRateRatio, OIHistDeathRateRatio);
-						}
+						oiHistToUse = SimContext::HIST_EXT_SEVR;
 					}	
 				}	
-			}
-			deathRateRatioHIV *= maxOIHistDeathRateRatio;	
-			if(deathRateRatioHIV > 1.0) {
-				addMortalityRisk(SimContext::DTH_HIV, deathRateRatioHIV);	
+				else if(hadRecentMildOI){
+					oiHistToUse = SimContext::HIST_EXT_MILD;
+				}	
 			}	
-		}
-	}		
-	// Add mortality risks for late childhood
-	else if (pedsAgeCat == SimContext::PEDS_AGE_LATE){
-		// Add background mortality; start with the adult background death rates from the NatHist tab
-		backgroundDeathRate = natHist->monthlyBackgroundDeathRate[gender][ageYears];
-		// Modify by maternal mortality death rate ratio for late childhood if applicable
-		if (!patient->getPedsState()->isMotherAlive && monthNum < patient->getPedsState()->monthOfMaternalDeath + simContext->getPedsInputs()->durationMaternalMortDeathRateRatioLate){
-			if(patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG){
-				backgroundDeathRate *= simContext->getPedsInputs()->maternalMortDeathRateRatioLateHIVNeg;	
-			}	
-			else{
-				backgroundDeathRate *= simContext->getPedsInputs()->maternalMortDeathRateRatioLateHIVPos;
-			}
-		}	
-		
-		// Adjust background mortality by overall modifier if applicable
-		if (simContext->getNatHistInputs()->backgroundMortModifierType== SimContext::MORT_MOD_INCREMENTAL){
-			//Incremental method increments probability of death in proportion to the probability of not dying to ensure it stays less than or equal to 1
-			double extraBackgroundMortRisk = simContext->getNatHistInputs()->backgroundMortModifier;
-			//Convert rate to prob first
-			double probDeathBackgroundMort = CepacUtil::rateToProb(backgroundDeathRate);
-			probDeathBackgroundMort =probDeathBackgroundMort + extraBackgroundMortRisk - (probDeathBackgroundMort*extraBackgroundMortRisk);
-			probDeathBackgroundMort = max(probDeathBackgroundMort, 0.0);
-			// Do data validation check here since it can't be done in the input sheet
-			if(probDeathBackgroundMort < 1.0){
-				backgroundDeathRate = CepacUtil::probToRate(probDeathBackgroundMort);
-			}
-		}
-		else if (simContext->getNatHistInputs()->backgroundMortModifierType == SimContext::MORT_MOD_MULT){
-			backgroundDeathRate *= simContext->getNatHistInputs()->backgroundMortModifier;
-		}	
-		
-		addMortalityRisk(SimContext::DTH_BKGD_MORT, backgroundDeathRate);
-		// Add risk of death from the generic risk factors if applicable
-		for (int i = 0; i < SimContext::RISK_FACT_NUM; i++){
-			if (patient->getGeneralState()->hasRiskFactor[i] &&simContext->getPedsInputs()->genericRiskDeathRateRatio[i][pedsAgeCat] > 1.0) {
-				addMortalityRisk((SimContext::DTH_CAUSES)(SimContext::DTH_RISK_1 + i),simContext->getPedsInputs()->genericRiskDeathRateRatio[i][pedsAgeCat]);
-			}
-		}	
-		// If the child is HIV positive, add the risk of death from HIV
-		if(patient->getDiseaseState()->infectedHIVState != SimContext::HIV_INF_NEG){
-			SimContext::CD4_STRATA currCD4Strata = patient->getDiseaseState()->currTrueCD4Strata;
-			deathRateRatioHIV = simContext->getPedsInputs()->HIVDeathRateRatioPedsLate[currCD4Strata];
-			//  Modify by ART death rate ratio if applicable, using stage bounds based on how long they have been on the current regimen
+			probDeathHIV = simContext->getPedsInputs()->probDeathHIVLate[oiHistToUse][currCD4];
+
+			// If on ART, adjust for heterogeneity based pediatric ART effect
 			if (patient->getARTState()->applyARTEffect) {
-				int monthsOnART = patient->getGeneralState()->monthNum - patient->getARTState()->monthOfCurrRegimenStart;
-				int stage = 2;
-				for (int i = 0; i < 2; i++) {
-					if (monthsOnART <= simContext->getPedsInputs()->stageBoundsARTDeathRateRatioPeds[i]) {
-					stage = i;
-					break;
-					}
-				}
-				double ARTDeathRateRatio = simContext->getPedsInputs()->ARTDeathRateRatio[pedsAgeCat][stage];
-				ARTDeathRateRatio = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - ARTDeathRateRatio));
-				deathRateRatioHIV *= ARTDeathRateRatio;
-			}
-			// Check for severe OI history in the HIV positive children and modify the HIV death rate ratio by the maximum of any applicable severe OI history death rate ratios
-			for(int oiType=0; oiType <SimContext::OI_NUM; oiType++){
-				// Check for a history of the OI and whether the OI is designated as severe
-				if(patient->getDiseaseState()->hasTrueOIHistory[oiType] && simContext->getRunSpecsInputs()->severeOIs[oiType]){
-					int monthsSince = monthNum - patient->getDiseaseState()->lastMonthSevereOI[oiType];
-					// Check if this is TB being modeled as a severe OI when the TB tab is not enabled 
-					if(!simContext->getTBInputs()->enableTB && simContext->getRunSpecsInputs()->OIsIncludeTB && oiType==0){
-						if(monthNum > 0 && monthsSince <= simContext->getPedsInputs()->TB_OIHistEffectDurationPedsLate){
-							OIHistDeathRateRatio = simContext->getPedsInputs()->TB_OIHistDeathRateRatioPedsLate;
-							maxOIHistDeathRateRatio = max(maxOIHistDeathRateRatio, OIHistDeathRateRatio);
-						}
-					}
-					// Otherwise, it is a regular severe OI 
-					else{
-						if(monthNum > 0 && monthsSince <= simContext->getPedsInputs()->severeOIHistEffectDurationPedsLate){
-							OIHistDeathRateRatio = simContext->getPedsInputs()->severeOIHistDeathRateRatioPedsLate;
-							maxOIHistDeathRateRatio = max(maxOIHistDeathRateRatio, OIHistDeathRateRatio);
-						}
-					}	
-				}
-			}
-			deathRateRatioHIV *= maxOIHistDeathRateRatio;	
-			if (deathRateRatioHIV > 1.0) {
-				addMortalityRisk(SimContext::DTH_HIV, deathRateRatioHIV);	
+				double rateMult = simContext->getPedsInputs()->HIVDeathProbOnARTMultLate[oiHistToUse][currCD4];
+				// Adjust multiplier between full ART effect and no ART effect according
+				//	to the factor from the ART response type
+				rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}		
-		}		
-	}	
-	// Add mortality risks for early childhood
-	else {		
-		// Add background mortality; start with the pediatric background death rates
-		if (simContext->getPedsInputs()->useExposedUninfectedDefs && patient->getDiseaseState()->useHEUMortality){	
-			backgroundDeathRate = simContext->getPedsInputs()->backgroundDeathRateExposedUninfectedEarly[gender][pedsAgeCat];
-		}
-		else{
-			backgroundDeathRate = simContext->getPedsInputs()->backgroundDeathRateEarly[gender][pedsAgeCat];
+
+			/** - Modify by maternal mortality rate multiplier */
+			if (!patient->getPedsState()->isMotherAlive && patient->getGeneralState()->monthNum < patient->getPedsState()->monthOfMaternalDeath+simContext->getPedsInputs()->durationHIVDeathMultiplierMaternalDeathLate) {
+				double rateMult = simContext->getPedsInputs()->probHIVDeathMultiplierMaternalDeathLate;
+				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
+			}	
 		}	
-		// Modify by maternal mortality death rate ratios for early childhood if applicable 
-		if (!patient->getPedsState()->isMotherAlive && monthNum < patient->getPedsState()->monthOfMaternalDeath + simContext->getPedsInputs()->durationMaternalMortDeathRateRatioEarly){
-			if(patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG){
-				backgroundDeathRate *= simContext->getPedsInputs()->maternalMortDeathRateRatioEarlyHIVNeg;
-			}	
-			else {
-				backgroundDeathRate *= simContext->getPedsInputs()->maternalMortDeathRateRatioEarlyHIVPos;
-			}	
-		}
-		// Modify by replacement feeding death rate ratios if applicable - only if the mother is alive, to avoid the potential for applying both this and the maternal mortality death rate ratio in the same month
-		if (patient->getPedsState()->isMotherAlive && patient->getPedsState()->breastfeedingStoppedEarly && (monthNum < patient->getPedsState()->monthOfReplacementFeedingStart + simContext->getPedsInputs()->durationReplacementFedDeathRateRatioEarly)){
-			if(patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG){
-				backgroundDeathRate *= simContext->getPedsInputs()->replacementFedDeathRateRatioEarlyHIVNeg;
-			}	
-			else{
-				backgroundDeathRate *= simContext->getPedsInputs()->replacementFedDeathRateRatioEarlyHIVPos;	
-			}	
-		}
-		// Adjust background mortality by overall modifier if applicable
-		if (simContext->getNatHistInputs()->backgroundMortModifierType== SimContext::MORT_MOD_INCREMENTAL){
-			//Incremental method increments probability of death in proportion to the probability of not dying to ensure it stays less than or equal to 1
-			double extraBackgroundMortRisk = simContext->getNatHistInputs()->backgroundMortModifier;
-			//Convert rate to prob first
-			double probDeathBackgroundMort = CepacUtil::rateToProb(backgroundDeathRate);
-			probDeathBackgroundMort =probDeathBackgroundMort + extraBackgroundMortRisk - (probDeathBackgroundMort*extraBackgroundMortRisk);
-			probDeathBackgroundMort = max(probDeathBackgroundMort, 0.0);
-			// Do data validation check here since it can't be done in the input sheet
-			if(probDeathBackgroundMort < 1.0){
-				backgroundDeathRate = CepacUtil::probToRate(probDeathBackgroundMort);
-			}
-		}
-		else if (simContext->getNatHistInputs()->backgroundMortModifierType == SimContext::MORT_MOD_MULT){
-			backgroundDeathRate *= simContext->getNatHistInputs()->backgroundMortModifier;
-		}	
-		addMortalityRisk(SimContext::DTH_BKGD_MORT, backgroundDeathRate);
-		// Add risk of death from the generic risk factors if applicable
-		for (int i = 0; i < SimContext::RISK_FACT_NUM; i++){
-			if (patient->getGeneralState()->hasRiskFactor[i] && simContext->getPedsInputs()->genericRiskDeathRateRatio[i][pedsAgeCat] > 1.0) {
-				addMortalityRisk((SimContext::DTH_CAUSES)(SimContext::DTH_RISK_1 + i),simContext->getPedsInputs()->genericRiskDeathRateRatio[i][pedsAgeCat]);
-			}
-		}
-		// If the child is HIV positive, add the risk of death from HIV
-		if(patient->getDiseaseState()->infectedHIVState != SimContext::HIV_INF_NEG){
+		else {
+			// Use the early childhood probability of HIV death
 			SimContext::PEDS_CD4_PERC cd4PercStrata = patient->getDiseaseState()->currTrueCD4PercentageStrata;
-			deathRateRatioHIV = simContext->getPedsInputs()->HIVDeathRateRatioPedsEarly[pedsAgeCat][cd4PercStrata];
-			//  Modify by ART death rate ratio if applicable, using stage bounds based on how long they have been on the current regimen
-			if (patient->getARTState()->applyARTEffect) {
-				int monthsOnART = patient->getGeneralState()->monthNum - patient->getARTState()->monthOfCurrRegimenStart;
-				int stage = 2;
-				for (int i = 0; i < 2; i++) {
-					if (monthsOnART <= simContext->getPedsInputs()->stageBoundsARTDeathRateRatioPeds[i]) {
-						stage = i;
-						break;
-					}
+			SimContext::HIST_EXT oiHistToUse = SimContext::HIST_EXT_N;
+			bool hadRecentMildOI = false;
+			// Special handling is required if they recently had a mild OI; note that currently early childhood patients cannot enter the model with a mild OI history because they all start with acute HIV. If that changes the conditions should be updated.
+			if(patient->getDiseaseState()->lastMonthMildOI != SimContext::NOT_APPL){
+				if(patient->getGeneralState()->monthNum - patient->getDiseaseState()->lastMonthMildOI <= simContext->getPedsInputs()->mildOIHistEffectDurationEarly[pedsAgeCat]){
+					hadRecentMildOI = true;
 				}
-				double ARTDeathRateRatio = simContext->getPedsInputs()->ARTDeathRateRatio[pedsAgeCat][stage];
-				ARTDeathRateRatio = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - ARTDeathRateRatio));
-				deathRateRatioHIV *= ARTDeathRateRatio;
 			}
-			// Check for severe OI history in the HIV positive children and modify the HIV death rate ratio by the maximum of any applicable severe OI history death rate ratios
-			for(int oiType=0; oiType <SimContext::OI_NUM; oiType++){
-				// Check for a history of the OI and whether the OI is designated as severe
-				if(patient->getDiseaseState()->hasTrueOIHistory[oiType] && simContext->getRunSpecsInputs()->severeOIs[oiType]){
-					int monthsSince = monthNum - patient->getDiseaseState()->lastMonthSevereOI[oiType];
-					// Check if this is TB being modeled as a severe OI when the TB tab is not enabled 
-					if(!simContext->getTBInputs()->enableTB && simContext->getRunSpecsInputs()->OIsIncludeTB && oiType==0){
-						if(monthNum > 0 && monthsSince <= simContext->getPedsInputs()->TB_OIHistEffectDurationPedsEarly){
-							OIHistDeathRateRatio = simContext->getPedsInputs()->TB_OIHistDeathRateRatioPedsEarly[pedsAgeCat];
-							maxOIHistDeathRateRatio = max(maxOIHistDeathRateRatio, OIHistDeathRateRatio);	
-						}
+			// Modify by recent OIs
+			if(patient->getGeneralState()->monthNum > 0){
+				if((oiHistory == SimContext::HIST_EXT_SEVR) && (patient->getGeneralState()->monthNum - patient->getDiseaseState()->lastMonthSevereOI <= simContext->getPedsInputs()->severeOIHistEffectDurationEarly[pedsAgeCat])){
+					// If the patient recently had both a severe and a mild OI, use the maximum of the post-mild and post-severe OI probabilities of HIV death
+					if(hadRecentMildOI && (simContext->getPedsInputs()->probDeathHIVEarly[SimContext::HIST_EXT_SEVR][pedsAgeCat][cd4PercStrata] < simContext->getPedsInputs()->probDeathHIVEarly[SimContext::HIST_EXT_MILD][pedsAgeCat][cd4PercStrata])){
+						oiHistToUse = SimContext::HIST_EXT_MILD;
 					}
-					// Otherwise, it is a regular severe OI
 					else{
-						if(monthNum > 0 && monthsSince <= simContext->getPedsInputs()->severeOIHistEffectDurationPedsEarly){
-							OIHistDeathRateRatio = simContext->getPedsInputs()->severeOIHistDeathRateRatioPedsEarly[pedsAgeCat];
-							maxOIHistDeathRateRatio = max(maxOIHistDeathRateRatio, OIHistDeathRateRatio);						
-						}
+						oiHistToUse = SimContext::HIST_EXT_SEVR;
 					}
 				}	
+				else if(hadRecentMildOI){
+					oiHistToUse = SimContext::HIST_EXT_MILD;
+				}	
+			}	
+			probDeathHIV = simContext->getPedsInputs()->probDeathHIVEarly[oiHistToUse][pedsAgeCat][cd4PercStrata];
+
+			// If on ART and eligible for ART effect, adjust for heterogeneity based pediatric ART effect
+			if (patient->getARTState()->applyARTEffect) {
+				double rateMult = simContext->getPedsInputs()->HIVDeathProbOnARTMultEarly[cd4PercStrata][2];
+				int monthsOnART = patient->getGeneralState()->monthNum - patient->getARTState()->monthOfCurrRegimenStart;
+												
+				for (int i = 0; i < 2; i++) {
+					if (monthsOnART <= simContext->getPedsInputs()->stageBoundsHIVDeathProbOnARTMultEarly[i]) {
+					rateMult = simContext->getPedsInputs()->HIVDeathProbOnARTMultEarly[cd4PercStrata][i];
+					break;
+				}	
+				// Adjust multiplier between full ART effect and no ART effect according
+				//	to the factor from the ART response type
+				rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
+				}
+			}	
+
+			/** - Modify by maternal mortality rate multiplier */
+			if (!patient->getPedsState()->isMotherAlive && patient->getGeneralState()->monthNum < patient->getPedsState()->monthOfMaternalDeath+simContext->getPedsInputs()->durationHIVDeathMultiplierMaternalDeathEarly) {
+				double rateMult = simContext->getPedsInputs()->probHIVDeathMultiplierMaternalDeathEarly;
+				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}
-			deathRateRatioHIV *= maxOIHistDeathRateRatio;	
-			if (deathRateRatioHIV > 1.0) {
-				addMortalityRisk(SimContext::DTH_HIV, deathRateRatioHIV);
+			/** - Modify by replacement fed mortality rate multiplier - only if mother is alive so that we avoid overly increasing the probability for those who are replacement feeding after their mothers die */
+			if (patient->getPedsState()->isMotherAlive && patient->getPedsState()->breastfeedingStoppedEarly && (patient->getGeneralState()->monthNum < patient->getPedsState()->monthOfReplacementFeedingStart + simContext->getPedsInputs()->durationHIVDeathMultiplierReplacementFedEarly)) {
+				double rateMult = simContext->getPedsInputs()->probHIVDeathMultiplierReplacementFedEarly;
+				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}	
 		}
-	}		
-	/** Calculate the probability of the patient dying this month by first calculating the death rate based on current risks and then converting to a probability */
+			
+		/** Add mortality risks of HIV death */
+		if (probDeathHIV > 0) {
+			addMortalityRisk(SimContext::DTH_HIV, probDeathHIV);
+		}	
+	} // end if patient is HIV+		
+	// Add risk of death from the generic risk factors if applicable
+	for (int i = 0; i < SimContext::RISK_FACT_NUM; i++){
+		if (patient->getGeneralState()->hasRiskFactor[i] ){
+			double probDeathRiskFactor = 0.0;
+			if(patient->getGeneralState()->isAdolescent){
+				probDeathRiskFactor = simContext->getAdolescentInputs()->probDeathGenericRisk[i][getAgeCategoryAdolescent()];
+			}	
+			else if(pedsAgeCat == SimContext::PEDS_AGE_ADULT){
+				probDeathRiskFactor = simContext->getNatHistInputs()->probDeathGenericRisk[i];
+			}
+			else{
+				probDeathRiskFactor = simContext->getPedsInputs()->probDeathGenericRisk[i][pedsAgeCat];
+			}
+				
+			if(probDeathRiskFactor > 0.0){
+				addMortalityRisk((SimContext::DTH_CAUSES)(SimContext::DTH_RISK_1 + i), probDeathRiskFactor);
+			}	
+		}
+	}	
+	/** Calculate the combined probability of the patient not dying this month */
 	bool deathOccurs = false;
 	int causeOfDeathId = 0;
-	double probDeath = 0.0;
-
+	double probNoDeath = 1.0;
 	const vector<SimContext::MortalityRisk> &mortalityRisks = patient->getDiseaseState()->mortalityRisks;
 	int numRisks = mortalityRisks.size();
-	double rateRatioProduct = 1.0;
-	for(int i=0;i< numRisks;i++){
-		rateRatioProduct *= mortalityRisks[i].deathRateRatio;
-	}
-	probDeath = CepacUtil::rateToProb(rateRatioProduct);
-	double randNum = CepacUtil::getRandomDouble(120010, patient);
-	if (randNum < probDeath)
-		deathOccurs = true;
-	if (deathOccurs) {
-		double *indivDeathRate = new double[numRisks];
-		double sumOfRates = 0.0;
-		for (int i = 0; i < numRisks; i++){
-			if (mortalityRisks[i].causeOfDeath == SimContext::DTH_BKGD_MORT){
-				indivDeathRate[i] = natHist->monthlyBackgroundDeathRate[gender][ageYears];
-			}
-			else{
-				indivDeathRate[i] = natHist->monthlyBackgroundDeathRate[gender][ageYears] * mortalityRisks[i].deathRateRatio;
-			}
-			sumOfRates += indivDeathRate[i];
+	for (int i = 0; i < numRisks; i++) {
+		int cod = mortalityRisks[i].causeOfDeath;
+		/** Set as the cause of death if any prob is >= 1 */
+		if (mortalityRisks[i].probDeath >= 1) {
+			deathOccurs = true;
+			causeOfDeathId = i;
+			break;
 		}
+		/** Accumulate the probability of death not occurring: \f$ p(noDeath) = \prod_{i \in MortalityRisks} (1 - p(Death_i)) \f$ */
+		probNoDeath *= (1 - mortalityRisks[i].probDeath);
+	}
+
+	if (!deathOccurs) {
+		/** Roll for death not occurring this month, return if patient survives */
+		double randNum = CepacUtil::getRandomDouble(120010, patient);
+		if (randNum < probNoDeath)
+			return;
+
+		// Calculate the individual probability of each cause of death occurring and none of the others
+		//Change to rate per Milt's direction
+		/*double *indivProbDeath = new double[numRisks];
+		double sumOfProbs = 0;
+		for (int i = 0; i < numRisks; i++) {
+			indivProbDeath[i] = (probNoDeath / (1 - mortalityRisks[i].probDeath)) * mortalityRisks[i].probDeath;
+			sumOfProbs += indivProbDeath[i];
+		}*/
+		/** 2/2/2010: Calculate the rate each cause of death occurs (per Milt) -- errhode */
+		double *indivRateDeath = new double[numRisks];
+		double sumOfRates = 0;
+		for (int i = 0; i < numRisks; i++) {
+			indivRateDeath[i] = CepacUtil::probToRate(mortalityRisks[i].probDeath);
+			sumOfRates += indivRateDeath[i];
+		}
+
+		/** Roll for the cause of death from a normalized distribution of the individual rates */
 		randNum = CepacUtil::getRandomDouble(120020, patient);
-		for (int i = 0; i < numRisks; i++){
-			indivDeathRate[i] = indivDeathRate[i] / sumOfRates;
-			if ((indivDeathRate[i] > 0) && (randNum < indivDeathRate[i])){
+		for (int i = 0; i < numRisks; i++) {
+			indivRateDeath[i] = indivRateDeath[i] / sumOfRates;
+			if ((indivRateDeath[i] > 0) && (randNum < indivRateDeath[i])) {
+				deathOccurs = true;
 				causeOfDeathId = i;
 				break;
 			}
-			randNum -= indivDeathRate[i];
+			randNum -= indivRateDeath[i];
 		}
-		delete[] indivDeathRate;
+		delete [] indivRateDeath;
+	}
 
-		/** Perform death-related updates */
+	/** Perform death-related updates if death occurs */
+	if (deathOccurs) {
 		/* Set unfavorable outcome for TB if death occurs during initial treatment*/
 		if (simContext->getTBInputs()->enableTB){
 			if ((patient->getTBState()->isOnTreatment || patient->getTBState()->isOnEmpiricTreatment) && !patient->getTBState()->everHadNonInitialTreatmentOrEmpiric)
 				setTBUnfavorableOutcome(SimContext::TB_UNFAVORABLE_DEATH);
 		}
-		/** Update the patient state to reflect the fact that death has occurred */
+		/** Set cause of death */
 		setCauseOfDeath(mortalityRisks[causeOfDeathId].causeOfDeath);
 		/** add cost here */
 		incrementCostsMisc(mortalityRisks[causeOfDeathId].costDeath, 1.0);

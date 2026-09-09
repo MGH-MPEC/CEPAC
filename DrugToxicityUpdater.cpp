@@ -93,13 +93,15 @@ void DrugToxicityUpdater::performARTToxicityUpdates() {
 			if (patient->getARTState()->hasSevereToxicity)
 				scheduleEmergencyClinicVisit(SimContext::EMERGENCY_ART, patient->getGeneralState()->monthNum);
 
-			/** - Add the major tox death rate ratio to the mortality risks if applicable */
-			if (toxEffect.toxSeverityType == SimContext::ART_TOX_MAJOR && toxInputs.acuteMajorToxDeathRateRatio > 1.0) {
-				addMortalityRisk(SimContext::DTH_TOX_ART, toxInputs.acuteMajorToxDeathRateRatio, toxInputs.costAcuteDeathMajorToxicity);
+			/** - If major tox, add its mortality risk */
+			if (toxEffect.toxSeverityType == SimContext::ART_TOX_MAJOR) {
+				if (toxInputs.probAcuteDeathMajorToxicity > 0) {
+					addMortalityRisk(SimContext::DTH_TOX_ART, toxInputs.probAcuteDeathMajorToxicity, toxInputs.costAcuteDeathMajorToxicity);
+				}
 			}
 		}
 
-		/** Evaluate and apply toxicity QOL modifier and cost; add chronic toxicity death rate ratio to the mortality risks if applicable */
+		/** Evaluate and apply toxicity QOL modifier, cost, and chronic tox death probability effects */
 		bool useQOL = evaluateARTToxDuration(toxEffect, toxInputs.QOLDuration);
 		if (useQOL) {
 			accumulateQOLModifier(toxInputs.QOLModifier);
@@ -115,8 +117,8 @@ void DrugToxicityUpdater::performARTToxicityUpdates() {
 		if (useChronicDeath) {
 			if (patient->getGeneralState()->monthNum >= toxEffect.monthOfToxStart + toxInputs.timeToChronicDeathImpact) {
 				updateARTToxPrevalenceTracking(toxEffect);
-				if(toxInputs.chronicToxDeathRateRatio > 1.0) {
-					addMortalityRisk(SimContext::DTH_TOX_ART, toxInputs.chronicToxDeathRateRatio);
+				if(toxInputs.probDeathChronicToxicity > 0) {
+					addMortalityRisk(SimContext::DTH_TOX_ART, toxInputs.probDeathChronicToxicity);
 				}
 			}	
 		}
@@ -205,10 +207,12 @@ void DrugToxicityUpdater::performProphToxicityUpdates() {
 					prophNum + 1, patient->getGeneralState()->QOLValue,
 					patient->getGeneralState()->costsDiscounted);
 			}
-			// Add death rate ratio for prophylaxis toxicity to the mortality risks if applicable
-			if (prophInputs->deathRateRatioMajorToxicity > 1.0) {
-				addMortalityRisk(SimContext::DTH_TOX_PROPH, prophInputs->deathRateRatioMajorToxicity );
+
+			// Add risk of prophylaxis toxicity mortality
+			if (prophInputs->probDeathMajorToxicity > 0) {
+				addMortalityRisk(SimContext::DTH_TOX_PROPH, prophInputs->probDeathMajorToxicity);
 			}
+
 			/** Schedule an emergency clinic visit if they should be switched on a major toxicity */
 			if (prophInputs->switchOnMajorToxicity) {
 				scheduleEmergencyClinicVisit(SimContext::EMERGENCY_PROPH, patient->getGeneralState()->monthNum);
@@ -307,9 +311,9 @@ void DrugToxicityUpdater::performTBProphToxicityUpdates() {
 				patient->getGeneralState()->QOLValue, patient->getGeneralState()->costsDiscounted);
 		}
 	
-		// Add the death rate ratio for TB prophylaxis major toxicity to the mortality risks if applicable
-		if (simContext->getTBInputs()->tbProphInputs[prophNum].deathRateRatioMajorToxicity > 1.0) {
-			addMortalityRisk(SimContext::DTH_TOX_TB_PROPH, simContext->getTBInputs()->tbProphInputs[prophNum].deathRateRatioMajorToxicity);
+		// Add risk of prophylaxis major toxicity mortality
+		if (simContext->getTBInputs()->tbProphInputs[prophNum].probDeathMajorToxicity > 0) {
+			addMortalityRisk(SimContext::DTH_TOX_TB_PROPH, simContext->getTBInputs()->tbProphInputs[prophNum].probDeathMajorToxicity);
 		}
 	}
 	else {
@@ -369,18 +373,21 @@ void DrugToxicityUpdater::performTBTreatmentToxicityUpdates() {
 		majorQOL = tbTreat.QOLModMajorToxHIVNeg;
 		minorCost = tbTreat.costMinorToxHIVNeg;
 		minorQOL = tbTreat.QOLModMinorToxHIVNeg;
+		probDthMajor = tbTreat.probToxDeathHIVNeg;
 	}
 	else{
 		if (patient->getARTState()->isOnART){
 			double responseFactor = patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_TOX];
 			probMajorTox = tbTreat.probMajorToxOffARTHIVPos[stage]*(1-responseFactor) +
 				tbTreat.probMajorToxOnARTHIVPos[stage]*responseFactor;
-			probMinorTox = tbTreat.probMinorToxOffARTHIVPos[stage]*(1-responseFactor) + 
+			probMinorTox = tbTreat.probMinorToxOffARTHIVPos[stage]*(1-responseFactor) +
 				tbTreat.probMinorToxOnARTHIVPos[stage]*responseFactor;
+			probDthMajor = tbTreat.probToxDeathOnARTHIVPos;
 		}
 		else{
 			probMajorTox = tbTreat.probMajorToxOffARTHIVPos[stage];
 			probMinorTox = tbTreat.probMinorToxOffARTHIVPos[stage];
+			probDthMajor = tbTreat.probToxDeathOffARTHIVPos;
 		}
 		majorCost = tbTreat.costMajorToxHIVPos;
 		majorQOL = tbTreat.QOLModMajorToxHIVPos;
@@ -417,11 +424,11 @@ void DrugToxicityUpdater::performTBTreatmentToxicityUpdates() {
 				patient->getGeneralState()->costsDiscounted);
 		}
 
-		// Add the death rate ratio for TB treatment major toxicity to the mortality risks if applicable
-		if (tbTreat.deathRateRatioMajorToxicity > 1.0) {
-			addMortalityRisk(SimContext::DTH_TOX_TB_TREATM, tbTreat.deathRateRatioMajorToxicity );
+		// Add risk of TB treatment major toxicity mortality
+		if (probDthMajor > 0) {
+			addMortalityRisk(SimContext::DTH_TOX_TB_TREATM, probDthMajor);
 		}
-		
+
 		//Stop current empiric treatment
 		if (patient->getTBState()->isOnEmpiricTreatment)
 			stopEmpiricTBTreatment();

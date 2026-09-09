@@ -159,10 +159,15 @@ void CHRMsUpdater::performMonthlyUpdates() {
 			}
 		}
 	}
+
+	double totalProbDeath=0;
+	double maxProbDeath=0;
+	double probDeathArray[SimContext::CHRM_NUM];
 	/** a counter to track how many CHRMs a patient currently has */
 	int numCHRMs = 0;
 	/** For each CHRM condition that exists, handle the costs, QOL, and risk of mortality */
 	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+		probDeathArray[i]=0;
 		if (patient->getDiseaseState()->hasTrueCHRMs[i]) {
 			/** Get the stage of CHRMs and patient state */
 			SimContext::GENDER_TYPE gender = patient->getGeneralState()->gender;
@@ -175,10 +180,21 @@ void CHRMsUpdater::performMonthlyUpdates() {
 					break;
 				}
 			}
-			// Add risk of death if applicable
-			if (simContext->getCHRMsInputs()->CHRMsDeathRateRatio[i][stage][gender][ageCat] > 1.0) {
-				addMortalityRisk((SimContext::DTH_CAUSES) (SimContext::DTH_CHRM_1 + i),simContext->getCHRMsInputs()->CHRMsDeathRateRatio[i][stage][gender][ageCat]);
+			/** Add the risk of mortality */
+			double probDeath = 0.0;
+			if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG) {
+				probDeath = simContext->getCHRMsInputs()->probDeathCHRMsHIVneg[i][stage][gender][ageCat];
 			}
+			else {
+				SimContext::CD4_STRATA cd4Strata = patient->getDiseaseState()->currTrueCD4Strata;
+				probDeath = simContext->getCHRMsInputs()->probDeathCHRMs[i][stage][cd4Strata][gender][ageCat];
+			}
+			if(probDeath > maxProbDeath){
+				maxProbDeath = probDeath;
+			}
+			probDeathArray[i] = probDeath;
+			totalProbDeath += probDeath;
+
 			/** Accumulate the costs of each CHRM */
 			double costCHRM = simContext->getCHRMsInputs()->costCHRMs[i][stage][gender][ageCat];
 			incrementCostsCHRMs((SimContext::CHRM_TYPE)i,costCHRM);
@@ -193,6 +209,19 @@ void CHRMsUpdater::performMonthlyUpdates() {
 	if ( simContext->getQOLInputs()->QOLCalculationType == SimContext::MARGINAL){
 		if (numCHRMs > 1){
 			accumulateQOLModifier(simContext->getCHRMsInputs()->QOLModMultipleCHRMs[numCHRMs-2]);
+		}
+	}
+	
+	if(totalProbDeath>0){
+		double partialSumProbDeath=0.0;
+		double randNum=CepacUtil::getRandomDouble(150040, patient);
+		for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+			partialSumProbDeath+=probDeathArray[i]/totalProbDeath;
+			if (randNum<=partialSumProbDeath) {
+				SimContext::DTH_CAUSES causeDeath = (SimContext::DTH_CAUSES) (SimContext::DTH_CHRM_1 + i);
+				addMortalityRisk(causeDeath, maxProbDeath);
+				break;
+			}
 		}
 	}
 } /* end performMonthlyUpdates */

@@ -233,8 +233,10 @@ public:
 		SimContext::HVL_STRATA targetHVLStrata;
 		/** True if the patient currently has an infection*/
 		bool hasCurrTrueOI;
-		/** The previous month that the patient had a particular severe OI*/
-		int lastMonthSevereOI[SimContext::OI_NUM];
+		/** The previous month that the patient had a mild OI*/
+		int lastMonthMildOI;
+		/** The previous month that the patient had a severe OI*/
+		int lastMonthSevereOI;
 		/** If hasCurrTrueOI is true, this indicates which infection the patient currently has (max of one at any given time)*/
 		SimContext::OI_TYPE typeCurrTrueOI;
 		/** True if the patient currently has an observed OI */

@@ -20,6 +20,6 @@ public:
 private:
 	/* determineAcuteOI returns the acute OI that occurs this month or OI_NONE if no OI occurs */
 	SimContext::OI_TYPE determineAcuteOI();
-	/* determineDeathRiskSevereOI determines the death rate ratio for a severe acute OI or TB modeled as a severe acute OI and adds it to the mortality risks */
-	void determineDeathRiskSevereOI(SimContext::OI_TYPE oiType);
+	/* determineDeathByOI determines the risk for acute OI death */
+	void determineDeathByOI(SimContext::OI_TYPE oiType);
 };

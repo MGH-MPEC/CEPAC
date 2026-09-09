@@ -936,9 +936,9 @@ void HIVInfectionUpdater::performPediatricDiseaseUpdates() {
 				} // end of rolling for whether to get an infant HIV proph dose
 			} // end if patient is breastfeeding
 			/** Check whether the risk of death from HIV infant proph from a past dose is still active and add the death rate ratio if applicable*/
-			if(patient->getPedsState()->hasInfantHIVProphMajorToxicity[i] && patient->getGeneralState()->monthNum - patient->getPedsState()->monthOfInfantHIVProphMajorToxicity[i] < infantProph.infantProphMajorToxDeathRateRatioDuration){
-				if(infantProph.infantProphMajorToxDeathRateRatio > 1.0) {
-					addMortalityRisk(SimContext::DTH_TOX_INFANT_HIV_PROPH, infantProph.infantProphMajorToxDeathRateRatio, infantProph.infantProphMajorToxDeathCost);
+			if(patient->getPedsState()->hasInfantHIVProphMajorToxicity[i] && patient->getGeneralState()->monthNum - patient->getPedsState()->monthOfInfantHIVProphMajorToxicity[i] < infantProph.infantProphMajorToxProbDeathDuration){
+				if(infantProph.infantProphMajorToxProbDeath > 0){
+					addMortalityRisk(SimContext::DTH_TOX_INFANT_HIV_PROPH, infantProph.infantProphMajorToxProbDeath, infantProph.infantProphMajorToxDeathCost);
 				}
 			} 
 		} // end code for this proph line and move on to next

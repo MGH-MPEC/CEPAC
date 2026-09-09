@@ -385,8 +385,8 @@ protected:
 	void setCurrObservedOI(bool isObserved);
 	/* clearMortalityRisks clears the list of possible death risks for the month */
 	void clearMortalityRisks();
-	/* addMortalityRisk adds a new risk of death and its death rate ratio for the current month */
-	void addMortalityRisk(SimContext::DTH_CAUSES causeOfDeath, double deathRateRatio, double costDeath = 0.0);	
+	/* addMortalityRisk adds a new risk of death for the month */
+	void addMortalityRisk(SimContext::DTH_CAUSES causeOfDeath, double probDeath, double costDeath = 0.0);
 	/* setCauseOfDeath updates the patient state to reflect that death has occurred */
 	void setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath);
 	/* setMaternalDeath updates the patient state for pediatric maternal death */

@@ -61,10 +61,8 @@ void AcuteOIUpdater::performMonthlyUpdates() {
 	if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_ASYMP_CHR_POS)
 		setInfectedHIVState(SimContext::HIV_INF_SYMP_CHR_POS, false, false);
 	
-	// Add the risk of mortality from an acute severe OI if applicable
-	if(simContext->getRunSpecsInputs()->severeOIs[oiType]){
-		determineDeathRiskSevereOI(oiType);
-	}	
+	/** Determine prob of death from this OI and add to mortality factors */
+	determineDeathByOI(oiType);
 
 	/** Print out tracing message for OI occurrence */
 	if (patient->getGeneralState()->tracingEnabled) {
@@ -93,7 +91,7 @@ void AcuteOIUpdater::performMonthlyUpdates() {
 		//If EID is enabled, pediatric patients use EID inputs for OI detection until they reach adulthood, then they use inputs in the HIVTest tab. If they have transitioned to using adult HIV tests before age 13, they cannot use EID OI detection inputs because they may require confimration by EID tests which are no longer accessible to them  
 		if(simContext->getPedsInputs()->enablePediatricsModel && simContext->getEIDInputs()->enableHIVTestingEID && (patient->getPedsState()->ageCategoryPediatrics < SimContext::PEDS_AGE_ADULT)) { 
 			if (!simContext->getHIVTestInputs()->enableHIVTesting || (patient->getGeneralState()->ageMonths < simContext->getHIVTestInputs()->HIVRegularTestingStartAge)){
-				useEIDOIDetection = true;	
+				useEIDOIDetection = true;		
 			}
 		}				
 	}
@@ -413,75 +411,78 @@ SimContext::OI_TYPE AcuteOIUpdater::determineAcuteOI() {
 	return SimContext::OI_NONE;
 } /* end determineAcuteOI */
 
-/** \brief determineDeathRiskSevereOI determines the death rate ratio for a severe acute OI or TB modeled as a severe acute OI and adds it to the mortality risks
- * \param oiType a SimContext::OI_TYPE specifying which severe OI the patient has 
-*/
-void AcuteOIUpdater::determineDeathRiskSevereOI(SimContext::OI_TYPE oiType){
+/** \brief determineDeathByOI determines the risk for acute OI death
+ * \param oiType a SimContext::OI_TYPE specifying which OI to use to calculate the risk of death*/
+void AcuteOIUpdater::determineDeathByOI(SimContext::OI_TYPE oiType) {
+	const SimContext::NatHistInputs *natHist = simContext->getNatHistInputs();
+	SimContext::CD4_STRATA currCD4Strata = patient->getDiseaseState()->currTrueCD4Strata;
+	SimContext::CD4_STRATA minCD4Strata = patient->getDiseaseState()->minTrueCD4Strata;
+
+	/** Determine probability of death occurring from this OI.  Use the probability that corresponds to the patient's age (adult, late childhood, early childhood). */
+	double probDeath;
 	SimContext::PEDS_AGE_CAT pedsAgeCat = patient->getPedsState()->ageCategoryPediatrics;
-	double OIDeathRateRatio = 1.0;
-	// Severe acute OI death rate ratios for Adolescents
+	SimContext::HIST_TYPE histType = (patient->getDiseaseState()->hasTrueOIHistory[oiType]) ? SimContext::HIST_Y : SimContext::HIST_N;
+
 	if (patient->getGeneralState()->isAdolescent){
-		SimContext::CD4_STRATA currCD4Strata = patient->getDiseaseState()->currTrueCD4Strata;
-		// Check if this is TB being modeled as a severe OI when the TB tab is not enabled 
-		if(!simContext->getTBInputs()->enableTB && simContext->getRunSpecsInputs()->OIsIncludeTB && oiType==0){
-			OIDeathRateRatio = simContext->getAdolescentInputs()->acuteOIDeathRateRatioTB[currCD4Strata][getAgeCategoryAdolescent()];
+		// Use adolescent probability of OI death
+		/** Adjust by death fraction of benefit */
+		double fractionOfBenefit = simContext->getRunSpecsInputs()->deathFractionOfBenefit[oiType];
+		if (patient->getMonitoringState()->clinicVisitType != SimContext::CLINIC_INITIAL) {
+			probDeath = fractionOfBenefit * simContext->getAdolescentInputs()->probDeathFromOITreated[currCD4Strata][oiType][histType] +
+				(1 - fractionOfBenefit) * simContext->getAdolescentInputs()->probDeathFromOITreated[minCD4Strata][oiType][histType];
 		}
-		// Otherwise, it is a regular severe OI
-		else{					
-			OIDeathRateRatio = simContext->getAdolescentInputs()->acuteOIDeathRateRatio[currCD4Strata][getAgeCategoryAdolescent()];
+		else {
+			probDeath = fractionOfBenefit * simContext->getAdolescentInputs()->probDeathFromOIUntreated[currCD4Strata][oiType][histType] +
+				(1 - fractionOfBenefit) * simContext->getAdolescentInputs()->probDeathFromOIUntreated[minCD4Strata][oiType][histType];
 		}	
 	}	
-	// Severe acute OI death rate ratios for adults
-	else if(pedsAgeCat == SimContext::PEDS_AGE_ADULT){		
-		SimContext::CD4_STRATA currCD4Strata = patient->getDiseaseState()->currTrueCD4Strata;
-		// Check if this is TB being modeled as a severe OI when the TB tab is not enabled 
-		if(!simContext->getTBInputs()->enableTB && simContext->getRunSpecsInputs()->OIsIncludeTB && oiType==0){
-			OIDeathRateRatio = simContext->getNatHistInputs()->acuteOIDeathRateRatioTB[currCD4Strata];
+	else{					
+		if (pedsAgeCat == SimContext::PEDS_AGE_ADULT) {
+			// Use adult probability of OI death
+			/** Adjust by death fraction of benefit */
+			double fractionOfBenefit = simContext->getRunSpecsInputs()->deathFractionOfBenefit[oiType];
+			if (patient->getMonitoringState()->clinicVisitType != SimContext::CLINIC_INITIAL) {
+				probDeath = fractionOfBenefit * natHist->probDeathFromOITreated[currCD4Strata][oiType][histType] +
+					(1 - fractionOfBenefit) * natHist->probDeathFromOITreated[minCD4Strata][oiType][histType];
+			}
+			else {
+				probDeath = fractionOfBenefit * natHist->probDeathFromOIUntreated[currCD4Strata][oiType][histType] +
+					(1 - fractionOfBenefit) * natHist->probDeathFromOIUntreated[minCD4Strata][oiType][histType];
+			}
 		}
-		// Otherwise, it is a regular severe OI
-		else{					
-			OIDeathRateRatio = simContext->getNatHistInputs()->acuteOIDeathRateRatio[currCD4Strata];
+		else if (pedsAgeCat == SimContext::PEDS_AGE_LATE) {
+			// Use late childhood probability of OI death
+			if (patient->getMonitoringState()->clinicVisitType != SimContext::CLINIC_INITIAL)
+				probDeath = simContext->getPedsInputs()->probDeathAcuteOITreatedLate[oiType][currCD4Strata][histType];
+			else
+				probDeath = simContext->getPedsInputs()->probDeathAcuteOIUntreatedLate[oiType][currCD4Strata][histType];
 		}
-	}
-	// Severe acute OI death rate ratios for late childhood
-	else if (pedsAgeCat == SimContext::PEDS_AGE_LATE){
-		SimContext::CD4_STRATA currCD4Strata = patient->getDiseaseState()->currTrueCD4Strata;
-		// Check if this is TB being modeled as a severe OI when the TB tab is not enabled 
-		if(!simContext->getTBInputs()->enableTB && simContext->getRunSpecsInputs()->OIsIncludeTB && oiType==0){
-			OIDeathRateRatio = simContext->getPedsInputs()->acuteOIDeathRateRatioTBPedsLate[currCD4Strata];
-		}
-		// Otherwise, it is a regular severe OI 
-		else{
-			OIDeathRateRatio = simContext->getPedsInputs()->acuteOIDeathRateRatioPedsLate[currCD4Strata];
-		}
-	}	
-	// Severe acute OI death rate ratios for early childhood
-	else{
-		SimContext::PEDS_CD4_PERC cd4PercStrata = patient->getDiseaseState()->currTrueCD4PercentageStrata;
-		// Check if this is TB being modeled as a severe OI when the TB tab is not enabled 
-		if(!simContext->getTBInputs()->enableTB && simContext->getRunSpecsInputs()->OIsIncludeTB && oiType==0){
-			OIDeathRateRatio = simContext->getPedsInputs()->acuteOIDeathRateRatioTBPedsEarly[cd4PercStrata][pedsAgeCat];
-		}
-		// Otherwise, it is a regular severe OI
-		else{
-			OIDeathRateRatio = simContext->getPedsInputs()->acuteOIDeathRateRatioPedsEarly[cd4PercStrata][pedsAgeCat];
+		else {
+			// Use early childhood probability of OI death
+			SimContext::PEDS_CD4_PERC cd4PercStrata = patient->getDiseaseState()->currTrueCD4PercentageStrata;
+			if (patient->getMonitoringState()->clinicVisitType != SimContext::CLINIC_INITIAL)
+				probDeath = simContext->getPedsInputs()->probDeathAcuteOITreatedEarly[oiType][cd4PercStrata][histType];
+			else
+				probDeath = simContext->getPedsInputs()->probDeathAcuteOIUntreatedEarly[oiType][cd4PercStrata][histType];
 		}
 	}
-	
-	// If they are on prophylaxis for this OI and have resistance, modify by the resistance death rate ratio
+	/** Adjust probability by prophylaxis resistance */
 	if (patient->getProphState()->isOnProph[oiType] && patient->getProphState()->useProphResistance[oiType]) {
 		int prophNum = patient->getProphState()->currProphNum[oiType];
 		SimContext::PROPH_TYPE prophType = patient->getProphState()->currProphType[oiType];
-		if (patient->getPedsState()->ageCategoryPediatrics >= SimContext::PEDS_AGE_LATE){
-			OIDeathRateRatio *= simContext->getProphInputs(prophType,oiType,prophNum)->deathRateRatioResistance;
+		const SimContext::ProphInputs *prophInput;
+		if(patient->getPedsState()->ageCategoryPediatrics>=SimContext::PEDS_AGE_LATE){
+			prophInput=simContext->getProphInputs(prophType,oiType,prophNum);
 		}
 		else{
-			OIDeathRateRatio *= simContext->getPedsProphInputs(prophType,oiType,prophNum)->deathRateRatioResistance;
+			prophInput=simContext->getPedsProphInputs(prophType,oiType,prophNum);
 		}
+		probDeath = CepacUtil::probRateMultiply(probDeath, 1 + prophInput->mortalityFactorResistance);
 	}
 
-	if(OIDeathRateRatio > 1.0) {
-		addMortalityRisk((SimContext::DTH_CAUSES) oiType, OIDeathRateRatio);
-	}	
-} /*end determineDeathRiskSevereOI */
+	/** If risk of death is non-zero, add to the monthly mortality risk */
+	if (probDeath > 0) {
+		addMortalityRisk((SimContext::DTH_CAUSES) oiType, probDeath);
+	}
+} /* end determineDeathByOI */
 

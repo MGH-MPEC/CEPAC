@@ -251,12 +251,9 @@ void EndMonthUpdater::performMonthlyUpdates() {
 		else if(!patient->getDiseaseState()->infectedHIVState==SimContext::HIV_INF_NEG){
 			SimContext::CD4_STRATA cd4Strata = patient->getDiseaseState()->currTrueCD4Strata;
 			double routineCareQOL = simContext->getQOLInputs()->routineCareQOL[cd4Strata][SimContext::HIST_EXT_N];
-			// if they are within the OI history effect duration, use their OI history to determine the QOL modifier
-			for (int i = 0; i < SimContext::OI_NUM; i++) {
-				if ((patient->getGeneralState()->monthNum - patient->getDiseaseState()->lastMonthSevereOI[i]) <= simContext->getQOLInputs()->routineCareQOLSevereOIHistDuration[cd4Strata]){
-					routineCareQOL = simContext->getQOLInputs()->routineCareQOL[cd4Strata][patient->getDiseaseState()->typeTrueOIHistory];
-					break;
-				}
+			// if they are within the OI history effect duration (same as used for mortality), use their OI history to determine the QOL modifier
+			if(patient->getGeneralState()->monthNum - patient->getDiseaseState()->lastMonthSevereOI <= simContext->getNatHistInputs()->severeOIHistEffectDuration[cd4Strata]){
+				routineCareQOL = simContext->getQOLInputs()->routineCareQOL[cd4Strata][patient->getDiseaseState()->typeTrueOIHistory];
 			}
 			accumulateQOLModifier(routineCareQOL);
 		}

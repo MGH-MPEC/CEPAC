@@ -222,13 +222,13 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 		if(patient->getGeneralState()->tracingEnabled){
 			for (int i = 0; i < SimContext::CHRM_NUM; i++) {
 				if (patient->getDiseaseState()->hasTrueCHRMs[i]) {
-					int stage = SimContext::NOT_APPL;
-					for (int j = SimContext::CHRM_TIME_PER_NUM - 1; j >= 0; j--) {
-						if (patient->getGeneralState()->monthNum >= patient->getDiseaseState()->monthOfCHRMsStageStart[i][j]) {
-							stage = j+1;
-							break;
-						}
-					}
+                    int stage = SimContext::NOT_APPL;
+                    for (int j = SimContext::CHRM_TIME_PER_NUM - 1; j >= 0; j--) {
+                        if (patient->getGeneralState()->monthNum >= patient->getDiseaseState()->monthOfCHRMsStageStart[i][j]) {
+                            stage = j+1;
+                            break;
+                        }
+                    }
 					tracer->printTrace(1, "  init prevalent CHRMs: %s (%d m old, stage %d)\n", SimContext::CHRM_STRS[i], patient->getGeneralState()->monthNum - patient->getDiseaseState()->monthOfCHRMsStageStart[i][0], stage);
 				}
 			}
