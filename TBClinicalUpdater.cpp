@@ -19,7 +19,7 @@ void TBClinicalUpdater::performInitialUpdates() {
 	setTBCareState(SimContext::TB_CARE_UNLINKED);
 
 	setInitialTBTreatmentState();
-	resetTBTesting(true, true, true);
+	resetTBTesting(true, true);
 
 	/** Set the patient to have no observed TB drug resistance strain or history thereof */
 	setObservedTBResistanceStrain(false);
@@ -56,7 +56,10 @@ void TBClinicalUpdater::performInitialUpdates() {
 void TBClinicalUpdater::performMonthlyUpdates() {
 	if (!simContext->getTBInputs()->enableTB)
 		return;
-
+	// Handle updates related to LTFU and RTC first 
+	performTBLTFUUpdates();
+	checkForTBTreatmentDefault();
+	// Diagnostics updates come second
 	if (simContext->getTBInputs()->allowMultipleTests){
 		bool continueTesting = true;
 
@@ -66,13 +69,11 @@ void TBClinicalUpdater::performMonthlyUpdates() {
 	}
 	else
 		performTBTestingUpdates();
-	checkForStoppingEmpiricTherapy();
+
+	performEmpiricTreatmentUpdates();
 	performTBTreatmentUpdates();
-	performTBLTFUUpdates();
-	checkForTreatmentDefault();
 	performTBProphProgramUpdates();
 	performTBTreatmentCostsUpdates();
-
 
 } /* end performMonthlyUpdates */
 
@@ -81,27 +82,31 @@ void TBClinicalUpdater::performMonthlyUpdates() {
 bool TBClinicalUpdater::performTBTestingUpdates() {
 	if (!simContext->getTBInputs()->enableTBDiagnostics)
 		return false;
-
-	bool continueLoop = false;
-
-	//Check to see if month 0 and should start in TB Treatment automatically
-	double randNum = CepacUtil::getRandomDouble(100130, patient);
-	double probStartInTreat = simContext->getTBInputs()->TBDiagnosticsInitInTreatmentHIVPos[patient->getTBState()->currTrueTBDiseaseState];
-	if(patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG){
-		probStartInTreat = simContext->getTBInputs()->TBDiagnosticsInitInTreatmentHIVNeg[patient->getTBState()->currTrueTBDiseaseState];
-	}
-	if (patient->getGeneralState()->monthNum == patient->getGeneralState()->initialMonthNum && randNum < probStartInTreat){
-		//Diagnose them with TB and link them to care - I'm not thrilled with this function but it's the best option for managing this right now given the time pressure, may revisit this and some other TB module functions another time
-		performTBDiagnosis(SimContext::NOT_APPL, true);
-		//Set Observed Strain
-		SimContext::TB_STRAIN tbStrain = SimContext::TB_STRAIN_DS;
-		if (patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_UNINFECTED)
-			tbStrain = patient->getTBState()->currTrueTBResistanceStrain;
-		setObservedTBResistanceStrain(true, tbStrain);
+	if(patient->getTBState()->careState == SimContext::TB_CARE_LTFU){
 		return false;
-	} //end if this is Month 0 and patient should start already in TB care
+	}
+	bool continueLoop = false;
+	double randNum;
+	//Check to see if month 0 and should start in TB Treatment automatically
+	if (patient->getGeneralState()->monthNum == patient->getGeneralState()->initialMonthNum){
+		randNum = CepacUtil::getRandomDouble(100130, patient);
+		double probStartInTreat = simContext->getTBInputs()->TBDiagnosticsInitInTreatmentHIVPos[patient->getTBState()->currTrueTBDiseaseState];
+		if(patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG){
+			probStartInTreat = simContext->getTBInputs()->TBDiagnosticsInitInTreatmentHIVNeg[patient->getTBState()->currTrueTBDiseaseState];
+		}
+		if(randNum < probStartInTreat){
+			//Diagnose them with TB and link them to care - I'm not thrilled with this function but it's the best option for managing this right now given the time pressure, may revisit this and some other TB module functions another time
+			performTBDiagnosis(SimContext::NOT_APPL, true);
+			//Set Observed Strain
+			SimContext::TB_STRAIN tbStrain = SimContext::TB_STRAIN_DS;
+			if (patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_UNINFECTED)
+				tbStrain = patient->getTBState()->currTrueTBResistanceStrain;
+			setObservedTBResistanceStrain(true, tbStrain);
+			return false;
+		} // end if patient should start already in TB care
+	} //end if this is Month 0
 
-	if (patient->getTBState()->careState == SimContext::TB_CARE_UNLINKED){
+	if (patient->getTBState()->careState == SimContext::TB_CARE_UNLINKED || patient->getTBState()->isOnEmpiricTreatment){
 		bool startTesting = false;
 		//If patient is unlinked to TB care and they have no ongoing tests check for eligibility to start testing
 		if (patient->getTBState()->currTestIndex == SimContext::NOT_APPL &&
@@ -142,70 +147,69 @@ bool TBClinicalUpdater::performTBTestingUpdates() {
 				if (patient->getGeneralState()->tracingEnabled) {
 					tracer->printTrace(1, "**%d TB TESTING PICKING UP RESULTS, index: %d, result: %s, reset tests: %s;\n", patient->getGeneralState()->monthNum,
 						currIndex,
-						SimContext::TB_DIAG_STATUS_STRS[result],
+						SimContext::DIAG_STATUS_STRS[result],
 						resetTests?"yes":"no");
 				}
 
 				//if reset test due to the result taking too long, do not count result and set test indices back to the beginning, clear pending DST since it is also outdated
 				if (resetTests){
 					continueLoop = false;
-					resetTBTesting(false);
+					resetTBTesting();
 				}
 				else{
 					//Update result of test
 					setTBTestResult(result, currIndex);
 
 					if (result == SimContext::TB_DIAG_STATUS_POS){
-						if(resultTestNum >=0){
-							//Do DST here if DST not linked
-							//When DST is not linked to the main test, a positive result must be returned from the main test before DST is performed
-							//Only do DST here if we have no pending DST results
-							SimContext::TBInputs::TBTest tbTest = simContext->getTBInputs()->TBTests[resultTestNum];
-							if (willDoDST && !tbTest.DSTLinked && !patient->getTBState()->hasPendingDSTResult){
-								//Add costs DST test
-								incrementCostsTBTest(0.0, tbTest.DSTCost, resultTestNum);
+						//Do DST here if DST not linked
+						//When DST is not linked to the main test, a positive result must be returned from the main test before DST is performed
+						//Only do DST here if we have no pending DST results
+						SimContext::TBInputs::TBTest tbTest = simContext->getTBInputs()->TBTests[resultTestNum];
+						if (willDoDST && !tbTest.DSTLinked && !patient->getTBState()->hasPendingDSTResult){
+							//Add costs DST test
+							incrementCostsTBTest(0.0, tbTest.DSTCost, resultTestNum);
 
-								//Check to see if DST will be picked up
-								randNum = CepacUtil::getRandomDouble(100140, patient);
-								if (randNum < tbTest.DSTProbPickup){
-									//Will Pickup DST
-									SimContext::TB_STRAIN obsvStrain = SimContext::TB_STRAIN_DS;
-									if (patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_UNINFECTED){
-										/** Draw the observed TB Strain */
-										SimContext::TB_STRAIN trueStrain = patient->getTBState()->currTrueTBResistanceStrain;
-										randNum = CepacUtil::getRandomDouble(140020, patient);
-										for (int j = 0; j < SimContext::TB_NUM_STRAINS; j++) {
-											if ((tbTest.DSTMatrixObsvTrue[j][trueStrain] > 0) &&
-												(randNum < tbTest.DSTMatrixObsvTrue[j][trueStrain])) {
-												obsvStrain = (SimContext::TB_STRAIN) j;
-												break;
-											}
-											randNum -= tbTest.DSTMatrixObsvTrue[j][trueStrain];
+							//Check to see if DST will be picked up
+							randNum = CepacUtil::getRandomDouble(100140, patient);
+							if (randNum < tbTest.DSTProbPickup){
+								//Will Pickup DST
+								SimContext::TB_STRAIN obsvStrain = SimContext::TB_STRAIN_DS;
+								if (patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_UNINFECTED){
+									/** Draw the observed TB Strain */
+									SimContext::TB_STRAIN trueStrain = patient->getTBState()->currTrueTBResistanceStrain;
+									randNum = CepacUtil::getRandomDouble(140020, patient);
+									for (int j = 0; j < SimContext::TB_NUM_STRAINS; j++) {
+										if ((tbTest.DSTMatrixObsvTrue[j][trueStrain] > 0) &&
+											(randNum < tbTest.DSTMatrixObsvTrue[j][trueStrain])) {
+											obsvStrain = (SimContext::TB_STRAIN) j;
+											break;
 										}
+										randNum -= tbTest.DSTMatrixObsvTrue[j][trueStrain];
 									}
-									updateDSTResults(obsvStrain);
-									int monthOfPickup = patient->getGeneralState()->monthNum + tbTest.DSTMonthsToResult[obsvStrain];
-									setTBDSTTestResultPickup(true, obsvStrain, monthOfPickup);
-									if (patient->getGeneralState()->tracingEnabled)
-										tracer->printTrace(1, "**%d TB DST TEST %d, pickup in month:%d, result:%s;\n", patient->getGeneralState()->monthNum,
-												resultTestNum,
-												monthOfPickup,
-												SimContext::TB_STRAIN_STRS[obsvStrain]);
+								}
+								updateDSTResults(obsvStrain);
+								int monthOfPickup = patient->getGeneralState()->monthNum + tbTest.DSTMonthsToResult[obsvStrain];
+								setTBDSTTestResultPickup(true, obsvStrain, monthOfPickup);
+								if (patient->getGeneralState()->tracingEnabled){
+									tracer->printTrace(1, "**%d TB DST TEST %d, pickup in month:%d, result:%s;\n", patient->getGeneralState()->monthNum,
+										resultTestNum,
+										monthOfPickup,
+										SimContext::TB_STRAIN_STRS[obsvStrain]);
+								}
+							} //end if will pick up unlinked DST
+							else{
+								if (patient->getGeneralState()->tracingEnabled)
+									tracer->printTrace(1, "**%d TB DST TEST %d, will not pick up;\n", patient->getGeneralState()->monthNum,
+									resultTestNum);
 
-								}
-								else{
-									if (patient->getGeneralState()->tracingEnabled)
-										tracer->printTrace(1, "**%d TB DST TEST %d, will not pick up;\n", patient->getGeneralState()->monthNum,
-												resultTestNum);
-								}
 							}
-						}	
+						} //end if doing unlinked DST	
 
 						//Roll for starting empiric therapy on positive result
-						if (!patient->getTBState()->isOnEmpiricTreatment && !patient->getTBState()->hadTreatmentMajorTox){
+						if (!patient->getTBState()->isOnEmpiricTreatment && patient->getTBState()->mayReceiveEmpiric){
 							int currTestNum = simContext->getTBInputs()->TBDiagnosticsTestOrder[patient->getTBState()->everOnTreatmentOrEmpiricStartChain][currIndex];
 							SimContext::TBInputs::TBTest tbTest = simContext->getTBInputs()->TBTests[currTestNum];
-							double randNum = CepacUtil::getRandomDouble(100140, patient);
+							randNum = CepacUtil::getRandomDouble(100140, patient);
 							double probEmpiric = 0;
 							if (!patient->getMonitoringState()->isDetectedHIVPositive){
 								if(patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SYMPTOMS])
@@ -222,22 +226,8 @@ bool TBClinicalUpdater::performTBTestingUpdates() {
 									probEmpiric = tbTest.probEmpiricPositiveResultAsymptomaticHIVPos[currCD4Strata];
 							}
 							if (randNum < probEmpiric){
-								//Roll for which line to start
-								SimContext::TB_STRAIN empiricStrain = SimContext::TB_STRAIN_DS;
-								if (patient->getTBState()->hasHistObservedTBResistanceStrain){
-									if (patient->getTBState()->observedHistTBResistanceStrain == SimContext::TB_STRAIN_MDR){
-										randNum = CepacUtil::getRandomDouble(100140, patient);
-										if (randNum < simContext->getTBInputs()->probEmpiricWithObservedHistMDR)
-											empiricStrain = SimContext::TB_STRAIN_MDR;
-									}
-									else if(patient->getTBState()->observedHistTBResistanceStrain == SimContext::TB_STRAIN_XDR){
-										randNum = CepacUtil::getRandomDouble(100140, patient);
-										if (randNum < simContext->getTBInputs()->probEmpiricWithObservedHistXDR)
-											empiricStrain = SimContext::TB_STRAIN_XDR;
-									}
-								}
-								startEmpiricTBTreatment(simContext->getTBInputs()->empiricTreatmentNum[empiricStrain]);
-							}
+								rollToStartEmpiric();
+							} //end if empiric was offered 
 						}
 					} //end if positive result is returned
 					else{
@@ -245,16 +235,21 @@ bool TBClinicalUpdater::performTBTestingUpdates() {
 						if (patient->getTBState()->isOnEmpiricTreatment){
 							int currTestNum = simContext->getTBInputs()->TBDiagnosticsTestOrder[patient->getTBState()->everOnTreatmentOrEmpiricStartChain][currIndex];
 							SimContext::TBInputs::TBTest tbTest = simContext->getTBInputs()->TBTests[currTestNum];
-							double randNum = CepacUtil::getRandomDouble(100140, patient);
+							randNum = CepacUtil::getRandomDouble(100140, patient);
 							double probStopEmpiric = 0;
 
 							if(patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SYMPTOMS])
 								probStopEmpiric = tbTest.probStopEmpiricSymptomatic;
 							else
 								probStopEmpiric = tbTest.probStopEmpiricAsymptomatic;
-							if (randNum < probStopEmpiric)
-								stopEmpiricTBTreatment();
-						} 
+							if (randNum < probStopEmpiric){
+								stopCurrTBTreatment();
+								setTBCareState(SimContext::TB_CARE_UNLINKED);
+								if (patient->getGeneralState()->tracingEnabled) {
+									tracer->printTrace(1, "**%d Ending provisional linkage to TB care\n", patient->getGeneralState()->monthNum);
+								}
+							}
+						} //end if on Empiric treatment
 					} //end if negative result is returned
 
 					//Determine if next test should be done based on test sequence matrix
@@ -266,14 +261,12 @@ bool TBClinicalUpdater::performTBTestingUpdates() {
 						}
 						else if (currIndex == 1){
 							if (simContext->getTBInputs()->
-							TBDiagnosticSequenceMatrix3Tests[patient->getTBState()->testResults[0]]
-							[patient->getTBState()->testResults[1]])
+							TBDiagnosticSequenceMatrix3Tests[patient->getTBState()->testResults[0]][patient->getTBState()->testResults[1]])
 								doNext = true;
 						}
 						else if (currIndex == 2){
 							if (simContext->getTBInputs()->
-							TBDiagnosticSequenceMatrix4Tests[patient->getTBState()->testResults[0]]
-							[patient->getTBState()->testResults[1]]
+							TBDiagnosticSequenceMatrix4Tests[patient->getTBState()->testResults[0]][patient->getTBState()->testResults[1]]
 							[patient->getTBState()->testResults[2]])
 								doNext = true;
 						}
@@ -306,14 +299,14 @@ bool TBClinicalUpdater::performTBTestingUpdates() {
 
 				//will not pickup result - if it has been too long to continue the algorithm, reset tests and clear pending DST since it is also outdated
 				if (resetTests){
-					resetTBTesting(false);
+					resetTBTesting();
 				}
 			}
 		}//end has pending result
 		else{
 			continueLoop = false;
 		}
-	}
+	} //end if unlinked or on Empiric
 
 	checkPendingDSTResults();
 
@@ -321,69 +314,178 @@ bool TBClinicalUpdater::performTBTestingUpdates() {
 
 } /* end performTBTestingUpdates */
 
-/** \brief checkForStoppingEmpiricTherapy stops empiric therapy if duration is exceeded */
-void TBClinicalUpdater::checkForStoppingEmpiricTherapy(){
-	if (!simContext->getTBInputs()->enableTBDiagnostics)
+/** \brief performEmpiricTreatmentUpdates updates treatment plans for Empiric patients */
+void TBClinicalUpdater::performEmpiricTreatmentUpdates(){
+	if(!patient->getTBState()->isOnEmpiricTreatment)
 		return;
-	if (patient->getTBState()->careState != SimContext::TB_CARE_UNLINKED)
-		return;
-
 	// Evaluate treatment changes for empiric therapy if intended duration has been exceeded
-	if (patient->getTBState()->isOnEmpiricTreatment) {
-		int monthsTreat = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfEmpiricTreatmentStart + patient->getTBState()->previousEmpiricTreatmentDuration;
-		int treatNum = patient->getTBState()->currEmpiricTreatmentNum;
+	int treatNum = patient->getTBState()->currTreatmentNum;
+	bool isSuccess = patient->getTBState()->treatmentSuccess;
+	bool isFinished = checkForLineCompletion(treatNum, isSuccess);
+	if(isFinished){
+		if(isSuccess){
+			//Remove them from the in care health state
+			setTBCareState(SimContext::TB_CARE_UNLINKED);
+			//Remove their observed strain status; the strain is still saved to their history in the event that they qualify again for Empiric treatment 
+			setObservedTBResistanceStrain(false);
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d Ending provisional linkage to TB care\n", patient->getGeneralState()->monthNum);
+			}
+			return;
+		}
+		// Determine whether they can repeat the regimen if they were not successful
+		bool willRepeat = false;
+		// Check to see if should repeat same line
+		if(!patient->getTBState()->hasMajorTBTreatTox && patient->getTBState()->numRepeatCurrTreatment < simContext->getTBInputs()->TBTreatmentMaxRepeats[treatNum]){
+			double randNum = CepacUtil::getRandomDouble(60215, patient);
+			if (randNum < simContext->getTBInputs()->TBTreatmentProbRepeatLine[treatNum]){
+				willRepeat = true;
+			}
+		}
+
+		if (willRepeat){
+			setNextTBTreatment(treatNum, true);
+			startNextTBTreatment();
+		}
+		else{
+			setTBCareState(SimContext::TB_CARE_UNLINKED);
+			//Remove their observed strain status; the strain is still saved to their history in the event that they qualify again for Empiric treatment 
+			setObservedTBResistanceStrain(false);
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d NO FURTHER EMPIRIC TREATMENT OPTIONS ARE AVAILABLE; Ending provisional linkage to TB care\n", patient->getGeneralState()->monthNum);
+			}
+			return;
+		}
+	}	
+	else{
+		//Check for early observed failure
 		SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
-
-		//Check to see if time to stop treatment
-		if (monthsTreat >= tbTreat.totalDuration) {
-			bool isSuccess = patient->getTBState()->empiricTreatmentSuccess;
-			bool isCured = false;
-
-			SimContext::TB_STATE tbState = patient->getTBState()->currTrueTBDiseaseState;
-			//Patients who complete a full duration on treatment in the Latent state without experiencing reinfection will transition to the Uninfected TB state. Their treatment cannot fail because there is no Active TB to treat. They are still flagged as having a history of TB. Note that this does not occur with TB prophyalxis, only with TB treatment (regular or empiric).
-			if(tbState == SimContext::TB_STATE_LATENT && patient->getTBState()->monthOfTBStateChange <= patient->getTBState()->monthOfEmpiricTreatmentStart){
-				setTBDiseaseState(SimContext::TB_STATE_UNINFECTED, false, SimContext::TB_INFECT_INITIAL, tbState);
-				isCured = true;
-			}
-			//Change TB state to Previously Treated if they have Active TB and rolled for success. Those who rolled for failure, got infected while on treatment, or started treatment in the Previously Treated, Treat Default, or Uninfected state remain in the same state at treatment completion.
-			if (isSuccess){
-				if (tbState == SimContext::TB_STATE_ACTIVE_EXTRAPULM || tbState == SimContext::TB_STATE_ACTIVE_PULM){
-					setTBDiseaseState(SimContext::TB_STATE_PREV_TREATED, false, SimContext::TB_INFECT_INITIAL, tbState);
-					isCured = true;
-				}	
-				//Remove their observed strain status
-				setObservedTBResistanceStrain(false);
-
-				// Output tracing if enabled
-				if (patient->getGeneralState()->tracingEnabled) {
-					tracer->printTrace(1, "**%d TB EMPIRIC TREAT FINISHED SUCCESSFULLY;\n", patient->getGeneralState()->monthNum);
-				}
-			}
-			else{
-				// Output tracing if enabled
-				if (patient->getGeneralState()->tracingEnabled) {
-					tracer->printTrace(1, "**%d TB EMPIRIC TREAT FINISHED UNSUCCESSFULLY;\n", patient->getGeneralState()->monthNum);
-				}
-				if (tbState != SimContext::TB_STATE_UNINFECTED){
-					//If failed treatment roll for increased resistance
-					SimContext::TB_STRAIN trueStrain = patient->getTBState()->currTrueTBResistanceStrain;
-					double randNum = CepacUtil::getRandomDouble(60210, patient);
-					if ((randNum < simContext->getTBInputs()->TBTreatmentProbResistAfterFail[treatNum]) &&
-						(trueStrain < SimContext::TB_STRAIN_XDR)) {
-							increaseTBDrugResistance(true);
-							SimContext::TB_STRAIN newTBStrain = patient->getTBState()->currTrueTBResistanceStrain;
-							if (patient->getGeneralState()->tracingEnabled) {
-								tracer->printTrace(1, "**%d TB EMPIRIC TREAT INCR RESIST TO %s;\n",
-									patient->getGeneralState()->monthNum, SimContext::TB_STRAIN_STRS[newTBStrain]);
-							}
+		if (!patient->getTBState()->treatmentSuccess){
+			//Roll for observing failure early
+			double randNum = CepacUtil::getRandomDouble(60210, patient);
+			if (randNum < tbTreat.probObsvEarlyFail){
+				setEarlyObservedFailure(treatNum);
+				//Roll for whether early failure was observed using a TB test
+				randNum = CepacUtil::getRandomDouble(60211, patient);
+				if(randNum < tbTreat.probEarlyFailObservedWithTBTest){
+					// Output tracing if enabled
+					if (patient->getGeneralState()->tracingEnabled) {
+						tracer->printTrace(1, "**%d EARLY TB TREATMENT FAILURE OBSERVED WITH TB TEST;\n", patient->getGeneralState()->monthNum);
+					}
+					incrementCostsTBTreatment(tbTreat.costObsvEarlyFailTBTest, treatNum);
+					int nextLine = SimContext::NOT_APPL;
+					if (tbTreat.nextTreatNumEarlyFail != SimContext::NOT_APPL){
+						if(patient->getTBState()->isTreatmentEligible[tbTreat.nextTreatNumEarlyFail]){
+							nextLine = tbTreat.nextTreatNumEarlyFail;
+						}
+						else{
+							nextLine = getAlternateTBTxLine(tbTreat.nextTreatNumEarlyFail, treatNum);
+						}
+					} 
+					//Roll for switch lines if it was observed with a test - otherwise Empiric patients cannot switch
+					randNum = CepacUtil::getRandomDouble(60212, patient);
+					if (nextLine != SimContext::NOT_APPL && randNum < tbTreat.probSwitchEarlyFail){
+						//determine next line and switch
+						stopCurrTBTreatment();
+						setNextTBTreatment(nextLine);
+						startNextTBTreatment();
+						return;
 					}
 				}
-			}
+				else{
+					// Output tracing if enabled
+					if (patient->getGeneralState()->tracingEnabled) {
+						tracer->printTrace(1, "**%d EARLY TB TREATMENT FAILURE OBSERVED;\n", patient->getGeneralState()->monthNum);
+					}
+					// If not observed with a test and another line is available (i.e., the user wants the possibility of treatment plan updates upon early failure), unlink them from care so they can get the opportunity to be tested. The early failure could be a sign they have a resistant strain and would benefit from DST. 
+					if (tbTreat.nextTreatNumEarlyFail != SimContext::NOT_APPL){
+						// If they have Active TB, mortality multipliers will be applied until they reach the time horizon for efficacy of incomplete treatment
+						if(patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_PULM || patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_EXTRAPULM){
+							setMortMultEffHorizon(patient->getGeneralState()->monthNum + simContext->getTBInputs()->unfinishedTreatEffHorizon);
+						}
+						stopCurrTBTreatment();
+						setTBCareState(SimContext::TB_CARE_UNLINKED);
+						if (patient->getGeneralState()->tracingEnabled) {
+							tracer->printTrace(1, "**%d Ending provisional linkage to TB care to allow for further testing\n", patient->getGeneralState()->monthNum);
+						}
+						return;
+					}
+				} // end if failure not observed with a test
+			} // end if failure was observed
+		} // end if they failed
 
-			stopEmpiricTBTreatment(true, isCured);
-		} //end if the duration is complete
-	} //end if the patient is on empiric treatment
-} /* end checkForStoppingEmpiricTherapy */
+		if(patient->getTBState()->hasMajorTBTreatTox){
+			// If they have Active TB, mortality multipliers will be applied until they reach the time horizon for efficacy of incomplete treatment
+			if(patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_PULM || patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_EXTRAPULM){
+				setMortMultEffHorizon(patient->getGeneralState()->monthNum + simContext->getTBInputs()->unfinishedTreatEffHorizon);
+			}
+			stopCurrTBTreatment();
+			setTBCareState(SimContext::TB_CARE_UNLINKED);
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d Ending provisional linkage to TB care due to major toxicity\n", patient->getGeneralState()->monthNum);
+			}
+		}
+	} // end if the duration has not been completed
+} /* end performEmpiricTreatmentUpdates */
+
+/** \brief checkForLineCompletion checks whether the duration is exceeded for the current Empiric or Regular treatment line and if so, updates patient state accordingly
+ * \param treatNum an int representing the current treatment number
+ * \param isSuccess a Bool indicating whether the treatment was successful
+ */
+bool TBClinicalUpdater::checkForLineCompletion(int treatNum, bool isSuccess){
+	SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
+	int monthsTreated = getTimeOnTBTreat();
+	// Return if it is not yet time to stop treatment
+	if (monthsTreated < tbTreat.totalDuration) {
+		return false;
+	}
+	bool isCured = false;
+
+	SimContext::TB_STATE tbState = patient->getTBState()->currTrueTBDiseaseState;
+	//Patients who complete a full duration on treatment in the Latent state without experiencing reinfection will transition to the Uninfected TB state. Their treatment cannot fail because there is no Active TB to treat. They are still flagged as having a history of TB. Note that this does not occur with TB prophyalxis, only with TB treatment (regular or empiric).
+	if(tbState == SimContext::TB_STATE_LATENT && patient->getGeneralState()->monthNum >= patient->getTBState()->monthOfTBStateChange + monthsTreated) {
+		setTBDiseaseState(SimContext::TB_STATE_UNINFECTED, false, SimContext::TB_INFECT_INITIAL, tbState);
+		isCured = true;
+	}
+	//Change TB state to Previously Treated if they have Active TB and rolled for success. Those who rolled for failure, got infected while on treatment, or started treatment in the Previously Treated, Treat Default, or Uninfected state remain in the same state at treatment completion.
+	if (isSuccess){
+		if (tbState == SimContext::TB_STATE_ACTIVE_EXTRAPULM || tbState == SimContext::TB_STATE_ACTIVE_PULM){
+			setTBDiseaseState(SimContext::TB_STATE_PREV_TREATED, false, SimContext::TB_INFECT_INITIAL, tbState);
+			isCured = true;
+		}	
+		// Output tracing if enabled
+		if (patient->getGeneralState()->tracingEnabled) {
+			tracer->printTrace(1, "**%d TB %s TREAT %d FINISHED SUCCESSFULLY;\n", patient->getGeneralState()->monthNum, 
+			patient->getTBState()->hasTBPosDiagnosis? "REGULAR":"EMPIRIC", 
+			treatNum);
+		}
+	}
+	else{
+		// Output tracing if enabled
+		if (patient->getGeneralState()->tracingEnabled){
+			tracer->printTrace(1, "**%d TB %s TREAT %d FINISHED UNSUCCESSFULLY;\n", patient->getGeneralState()->monthNum, 
+			patient->getTBState()->hasTBPosDiagnosis? "REGULAR":"EMPIRIC", 
+			treatNum);
+		}
+		assert(tbState != SimContext::TB_STATE_UNINFECTED);
+		//If failed treatment roll for increased resistance
+		SimContext::TB_STRAIN trueStrain = patient->getTBState()->currTrueTBResistanceStrain;
+		double randNum = CepacUtil::getRandomDouble(60210, patient);
+		if ((randNum < simContext->getTBInputs()->TBTreatmentProbResistAfterFail[treatNum]) &&
+			(trueStrain < SimContext::TB_STRAIN_XDR)) {
+			increaseTBDrugResistance(true);
+			SimContext::TB_STRAIN newTBStrain = patient->getTBState()->currTrueTBResistanceStrain;
+			if (patient->getGeneralState()->tracingEnabled){
+				tracer->printTrace(1, "**%d TB TREAT INCR RESIST TO %s;\n",
+				patient->getGeneralState()->monthNum, 
+				SimContext::TB_STRAIN_STRS[newTBStrain]);
+			}
+		}
+	}
+	stopCurrTBTreatment(true, isCured);
+
+	return true;
+} /* end checkForLineCompletion */
 
 /** \brief checkPendingDSTResults process the results of any pending DST tests */
 void TBClinicalUpdater::checkPendingDSTResults() {
@@ -402,38 +504,30 @@ void TBClinicalUpdater::checkPendingDSTResults() {
 		}
 		SimContext::TB_STRAIN newObsvStrain = patient->getTBState()->currObservedTBResistanceStrain;
 		//perform treatment updates if the observed strain has changed
-		if(patient->getTBState()->careState == SimContext::TB_CARE_IN_CARE){
+		if(patient->getTBState()->isOnTreatment){
 			if(newObsvStrain != prevObsvStrain){
-				//If patient is scheduled for regular treatment or already on treatment, update line if necessary
-				int lineNum = SimContext::TB_NUM_TREATMENTS - 1;
-				double randNum = CepacUtil::getRandomDouble(60195, patient);
-				bool treathist = patient->getTBState()->everOnTreatmentOrEmpiric;
-				for (int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++) {
-					if (randNum < simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][newObsvStrain][i]) {
-						lineNum = i;
-						break;
-					}
-					randNum -= simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][newObsvStrain][i];
+				//If patient is on regular treatment, update line if necessary
+				int lineNum = getTBTreatmentLine(newObsvStrain, true);
+
+				// Return if we are not updating their line
+				if(lineNum == patient->getTBState()->currTreatmentNum || lineNum == SimContext::NOT_APPL){
+					return;
 				}
-				if(patient->getTBState()->isScheduledForTreatment && lineNum != patient->getTBState()->nextTreatmentNum){
-					scheduleNextTBTreatment(lineNum, patient->getTBState()->monthOfTreatmentStart);
-				}
-				else if(patient->getTBState()->isOnTreatment && lineNum != patient->getTBState()->currTreatmentNum){
 					int previousDuration = 0;
 					//Treatment for a more resistant strain also treats less resistant strains
+				//We are making the assumption that the next line after tox for more resistant strains will treat at least the same level of resistance
 					if(newObsvStrain < prevObsvStrain){
-						previousDuration = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentStart;
+					previousDuration = getTimeOnTBTreat();
 					}
-					stopCurrTBTreatment(false, false);
-					scheduleNextTBTreatment(lineNum, patient->getGeneralState()->monthNum, false, previousDuration);
+				stopCurrTBTreatment();
+				setNextTBTreatment(lineNum, false, previousDuration);
 					startNextTBTreatment();
-				}
-			}
-		}	
+			} //end if new observed strain is different to the old one
+		}//end if on regular treatment
 
 		//If on empiric treatment, ensure that they are on the correct line for their new observed strain. Even if the observed strain has not changed, they no longer need to face a probability to get the correct line. 
-		if (patient->getTBState()->isOnEmpiricTreatment){
-			int currTreatNum = patient->getTBState()->currEmpiricTreatmentNum;
+		else if (patient->getTBState()->isOnEmpiricTreatment){
+			int currTreatNum = patient->getTBState()->currTreatmentNum;
 			int treatmentStrainIndex;
 
 			for (treatmentStrainIndex = SimContext::TB_STRAIN_DS; treatmentStrainIndex < SimContext::TB_NUM_STRAINS; treatmentStrainIndex++){
@@ -447,126 +541,122 @@ void TBClinicalUpdater::checkPendingDSTResults() {
 				int previousDuration = 0;
 				
 				if (treatmentStrainIndex > (int) newObsvStrain)
-					previousDuration = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfEmpiricTreatmentStart;
-				stopEmpiricTBTreatment();
-				startEmpiricTBTreatment(correctTreatNum, previousDuration);
+					previousDuration = getTimeOnTBTreat();
+				stopCurrTBTreatment();
+				setNextTBTreatment(correctTreatNum, false, previousDuration);
+				startNextTBTreatment();
 			}
 		}
-	}
+	}//end if this is the month to return DST results
 } /* end checkPendingDSTResults */
 
-/** \brief performTBTreatmentUpdates handles treatment of TB for those in TB care */
+/** \brief performTBTreatmentUpdates handles treatment of TB for those in TB care who have formal (test-based) diagnoses */
 void TBClinicalUpdater::performTBTreatmentUpdates() {
-	if (patient->getTBState()->careState != SimContext::TB_CARE_IN_CARE)
+	if (patient->getTBState()->careState != SimContext::TB_CARE_IN_CARE || patient->getTBState()->isOnEmpiricTreatment)
 		return;
-	checkPendingDSTResults();	
 
 	//If patient is not on treatment or not scheduled for treatment start them on initial line
 	if (!patient->getTBState()->isOnTreatment){
-		if(!patient->getTBState()->isScheduledForTreatment){
+		if(!patient->getTBState()->hasNextTreatmentAvailable){
 			SimContext::TB_STRAIN obsvStrain = SimContext::TB_STRAIN_DS;
 			if (patient->getTBState()->hasObservedTBResistanceStrain)
 				obsvStrain = patient->getTBState()->currObservedTBResistanceStrain;
 			// Roll for initial line
-			int lineNum = SimContext::TB_NUM_TREATMENTS - 1;
-			double randNum = CepacUtil::getRandomDouble(60190, patient);
-			bool treathist = patient->getTBState()->everOnTreatmentOrEmpiric;
-			for (int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++) {
-				if (randNum < simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i]) {
-					lineNum = i;
-					break;
+			int lineNum = getTBTreatmentLine(obsvStrain, patient->getTBState()->everOnTreatmentOrEmpiric);
+			
+			if(lineNum != SimContext::NOT_APPL){
+				// Output tracing if enabled
+				if (patient->getGeneralState()->tracingEnabled) {
+					tracer->printTrace(1, "**%d LINKING TO TB CARE\n", patient->getGeneralState()->monthNum);
 				}
-				randNum -= simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i];
+				//Schedule initial treatment for later this month
+				setNextTBTreatment(lineNum);
+				//Roll for HIV detection and linkage to HIV care along with linkage to TB care
+				screenForHIVwithTB();
+				//If they are HIV LTFU from an integrated TB/HIV clinic, check whether they should automatically be returned to care 
+				if(patient->getMonitoringState()->careState == SimContext::HIV_CARE_LTFU && simContext->getTBInputs()->isIntegrated && simContext->getTBInputs()->RTCForHIVUponLinkageIntegrated){
+					setCurrLTFUState(SimContext::LTFU_STATE_RETURNED);
+					// Output tracing if enabled
+					if (patient->getGeneralState()->tracingEnabled) {
+						tracer->printTrace(1, "**%d PATIENT RETURNED TO CARE;\n", patient->getGeneralState()->monthNum);
+					}
+				}
 			}
-			//Schedule initial treatment for later this month
-			scheduleNextTBTreatment(lineNum, patient->getGeneralState()->monthNum);
+			//No initial line is available due to major tox history; abort linkage process
+			else{
+				setTBCareState(SimContext::TB_CARE_UNLINKED);
+				if (patient->getGeneralState()->tracingEnabled) {
+					tracer->printTrace(1, "**%d Unable to link to TB care; No treatment options available\n", patient->getGeneralState()->monthNum);
+				}
+			}
 		}
 	}
 	// Evaluate treatment changes if on treatment and the intended duration has been exceeded
 	else{
-		int monthsTreat = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentStart + patient->getTBState()->previousTreatmentDuration;
-
 		int treatNum = patient->getTBState()->currTreatmentNum;
-		SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
+		bool isSuccess = patient->getTBState()->treatmentSuccess;
+		bool isFinished = checkForLineCompletion(treatNum, isSuccess);
 
 		//Check to see if time to stop treatment
-		if (monthsTreat >= tbTreat.totalDuration) {
-			bool isSuccess = patient->getTBState()->treatmentSuccess;
-			bool isCured = false;
-
-			SimContext::TB_STATE tbState = patient->getTBState()->currTrueTBDiseaseState;
-			//Patients who complete a full duration on treatment in the Latent state without experiencing reinfection will transition to the Uninfected TB state. Their treatment cannot fail because there is no Active TB to treat. They are still flagged as having a history of TB. Note that this does not occur with TB prophyalxis, only with TB treatment (regular or empiric).
-			if(tbState == SimContext::TB_STATE_LATENT && patient->getTBState()->monthOfTBStateChange <= patient->getTBState()->monthOfTreatmentStart){
-				setTBDiseaseState(SimContext::TB_STATE_UNINFECTED, false, SimContext::TB_INFECT_INITIAL, tbState);
-				isCured = true;
-			}
-			//Change TB state to Previously Treated if they have Active TB and rolled for success. Those who rolled for failure, got infected while on treatment, or started treatment in the Previously Treated, Treat Default, or Uninfected state remain in the same state at treatment completion.
-			if (isSuccess){
+		if(isFinished){
+			if(isSuccess){
 				//Remove them from the in care health state
 				setTBCareState(SimContext::TB_CARE_UNLINKED);
-				if (tbState == SimContext::TB_STATE_ACTIVE_EXTRAPULM || tbState == SimContext::TB_STATE_ACTIVE_PULM){
-					setTBDiseaseState(SimContext::TB_STATE_PREV_TREATED, false, SimContext::TB_INFECT_INITIAL, tbState);
-					isCured = true;
-				}
 				//Remove their observed strain status
 				setObservedTBResistanceStrain(false);
-
-				// Output tracing if enabled
 				if (patient->getGeneralState()->tracingEnabled) {
-					tracer->printTrace(1, "**%d TB TREAT FINISHED SUCCESSFULLY;\n", patient->getGeneralState()->monthNum);
+					tracer->printTrace(1, "**%d Ending linkage to TB care\n", patient->getGeneralState()->monthNum);
 				}
+				return;
 			}
+			// Determine whether they can repeat the regimen if they were not successful
 			else{
-				// Output tracing if enabled
-				if (patient->getGeneralState()->tracingEnabled) {
-					tracer->printTrace(1, "**%d TB TREAT FINISHED UNSUCCESSFULLY;\n", patient->getGeneralState()->monthNum);
-				}
-				if (tbState != SimContext::TB_STATE_UNINFECTED){
-					//If failed treatment roll for increased resistance
-					SimContext::TB_STRAIN trueStrain = patient->getTBState()->currTrueTBResistanceStrain;
-					double randNum = CepacUtil::getRandomDouble(60210, patient);
-					if ((randNum < simContext->getTBInputs()->TBTreatmentProbResistAfterFail[treatNum]) &&
-						(trueStrain < SimContext::TB_STRAIN_XDR)) {
-							increaseTBDrugResistance(true);
-							SimContext::TB_STRAIN newTBStrain = patient->getTBState()->currTrueTBResistanceStrain;
-							if (patient->getGeneralState()->tracingEnabled) {
-								tracer->printTrace(1, "**%d TB TREAT INCR RESIST TO %s;\n",
-									patient->getGeneralState()->monthNum, SimContext::TB_STRAIN_STRS[newTBStrain]);
-							}
-					}
-				}
+				SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
 				//Determine next line and schedule treatment
 				bool willRepeat = false;
-				//Check to see if should repeat same line
-				if (patient->getTBState()->numRepeatCurrTreatment < simContext->getTBInputs()->TBTreatmentMaxRepeats[treatNum]){
+				//Check to see if eligible to repeat (no major tox this month, or user specified it can be ingored with formal diagnoses; not exceeding max repeats) and if so then roll for it
+				if (patient->getTBState()->isTreatmentEligible[treatNum] && patient->getTBState()->numRepeatCurrTreatment < simContext->getTBInputs()->TBTreatmentMaxRepeats[treatNum]){
 					double randNum = CepacUtil::getRandomDouble(60210, patient);
 					if (randNum < simContext->getTBInputs()->TBTreatmentProbRepeatLine[treatNum])
 						willRepeat = true;
 				}
 
 				if (willRepeat)
-					scheduleNextTBTreatment(treatNum, patient->getGeneralState()->monthNum, true);
+					setNextTBTreatment(treatNum, true);
 				else{
 					int nextLine = tbTreat.nextTreatNumNormalFail;
 					if (nextLine != SimContext::NOT_APPL){
-						scheduleNextTBTreatment(nextLine, patient->getGeneralState()->monthNum, false);
+						if(patient->getTBState()->isTreatmentEligible[nextLine]){
+							setNextTBTreatment(nextLine);
+						}
+						else{
+							int alternateLine = getAlternateTBTxLine(nextLine, treatNum);
+							if(alternateLine != SimContext::NOT_APPL){
+								setNextTBTreatment(alternateLine);
+							}
+						}
 					}
-					else{
+					if(!patient->getTBState()->hasNextTreatmentAvailable){
 						//Remove them from the in care health state if they have no next line
 						setTBCareState(SimContext::TB_CARE_UNLINKED);
 						//Remove their observed strain status
 						setObservedTBResistanceStrain(false);
+						if (patient->getGeneralState()->tracingEnabled) {
+							tracer->printTrace(1, "**%d NO FURTHER TREATMENT OPTIONS ARE AVAILABLE; Ending linkage to TB care\n", patient->getGeneralState()->monthNum);
+						}
+						return;
 					}
 				}
 			}
-			stopCurrTBTreatment(true, isCured);
 		} //end if duration is complete
 		else{
+			SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
 			//Check for early observed failure
 			if (!patient->getTBState()->treatmentSuccess){
 				//Roll for observing failure early
 				double randNum = CepacUtil::getRandomDouble(60210, patient);
 				if (randNum < tbTreat.probObsvEarlyFail){
+					setEarlyObservedFailure(treatNum);
 					//Roll for whether early failure was observed using a TB test
 					randNum = CepacUtil::getRandomDouble(60211, patient);
 					if(randNum < tbTreat.probEarlyFailObservedWithTBTest){
@@ -582,35 +672,62 @@ void TBClinicalUpdater::performTBTreatmentUpdates() {
 							tracer->printTrace(1, "**%d EARLY TB TREATMENT FAILURE OBSERVED;\n", patient->getGeneralState()->monthNum);
 						}
 					}
-					
+						
 					//Roll for switch lines
-					int nextLine = tbTreat.nextTreatNumEarlyFail;
+					int nextLine = SimContext::NOT_APPL;
+					//determine next line eligibility
+					if (tbTreat.nextTreatNumEarlyFail != SimContext::NOT_APPL){
+						if(patient->getTBState()->isTreatmentEligible[tbTreat.nextTreatNumEarlyFail]){
+							nextLine = tbTreat.nextTreatNumEarlyFail;
+						}
+						else{
+							nextLine = getAlternateTBTxLine(tbTreat.nextTreatNumEarlyFail, treatNum);
+						}
+					} 
 					randNum = CepacUtil::getRandomDouble(60212, patient);
-					
+						
 					if (nextLine != SimContext::NOT_APPL && randNum < tbTreat.probSwitchEarlyFail){
-						//determine next line and switch 
-						stopCurrTBTreatment(false, false);
-						scheduleNextTBTreatment(nextLine, patient->getGeneralState()->monthNum, false);
+						stopCurrTBTreatment();
+						setNextTBTreatment(nextLine, false);
 					}
 				}
-			}
-		}
+			} //end if they failed
+			// Check whether they just lost elibigility for this regimen due to major toxicity and need to check for switching to another line
+			if(!patient->getTBState()->hasNextTreatmentAvailable && !patient->getTBState()->isTreatmentEligible[treatNum]){
+				if(patient->getTBState()->isTreatmentEligible[tbTreat.nextTreatNumAfterTox]){
+					//determine next line and switch 
+					stopCurrTBTreatment();
+					setNextTBTreatment(tbTreat.nextTreatNumAfterTox, false);
+				}
+				else{
+					// If they have Active TB, mortality multipliers will be applied until they reach the time horizon for efficacy of incomplete treatment
+					if(patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_PULM || patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_EXTRAPULM){
+						setMortMultEffHorizon(patient->getGeneralState()->monthNum + simContext->getTBInputs()->unfinishedTreatEffHorizon);
+					}
+					stopCurrTBTreatment();
+					setTBCareState(SimContext::TB_CARE_UNLINKED);
+					if (patient->getGeneralState()->tracingEnabled) {
+						tracer->printTrace(1, "**%d Ending linkage to TB care due to major toxicity\n", patient->getGeneralState()->monthNum);
+					}
+				}
+			}// end if they just became ineligible for their regimen due to major tox earlier this month 
+		} //end if duration is not complete
 	}
 
-	//Check to see if treatment is scheduled to start this month
-	if (patient->getTBState()->isScheduledForTreatment &&
-			(patient->getGeneralState()->monthNum >= patient->getTBState()->monthOfTreatmentStart))
+	//Check to see if they have a treatment ready to start
+	if (patient->getTBState()->hasNextTreatmentAvailable){
 		startNextTBTreatment();
-
+	}
 } /* end performTBTreatmentUpdates */
 
 /** \brief performTBLTFUUpdates handles LTFU and RTC in cases which are not handled by an integrated HIV/TB clinic */
 void TBClinicalUpdater::performTBLTFUUpdates() {
+	if (patient->getTBState()->careState == SimContext::TB_CARE_UNLINKED)
+		return;
 	if (!simContext->getTBInputs()->useTBLTFU)
 		return;
+	// If they are linked to HIV care at an integrated HIV-TB clinic, TB LTFU is handled with HIV LTFU in the BehaviorUpdater 
 	if (simContext->getTBInputs()->isIntegrated && patient->getMonitoringState()->careState >= SimContext::HIV_CARE_IN_CARE)
-		return;
-	if (patient->getTBState()->careState == SimContext::TB_CARE_UNLINKED)
 		return;
 	SimContext::TB_STATE tbState = patient->getTBState()->currTrueTBDiseaseState;
 	//If patient is LTFU from TB roll for RTC
@@ -633,21 +750,23 @@ void TBClinicalUpdater::performTBLTFUUpdates() {
 			setTBRTC();
 	}
 	else{
-		//Due to the timing of treatment start within the simulation month, the first TB treatment stage is calculated differently depending on whether it is at the end of the month (LTFU and costs: threshold month excluded) or the beginning of the month (toxicity: threshold month included)
+		//Due to the timing of treatment start within the simulation month, the first TB treatment stage is calculated differently depending on whether it is after the treatment updates (costs: threshold month excluded) or earlier in the month (toxicity and LTFU: threshold month included)
+
 		int stage = 1;
-		if(patient->getTBState()->isOnTreatment){
-			int treatNum = patient->getTBState()->currTreatmentNum;
-			if((patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentStart + patient->getTBState()->previousTreatmentDuration) < simContext->getTBInputs()->TBTreatments[treatNum].stage1Duration)
-				stage = 0;
-		}		
+		int treatNum = patient->getTBState()->currTreatmentNum;
+		int monthsTreated = getTimeOnTBTreat();
+		if(monthsTreated <= simContext->getTBInputs()->TBTreatments[treatNum].stage1Duration)
+			stage = 0;
+
 		//Roll for going LTFU
 		double probLTFU = simContext->getTBInputs()->probLTFU[stage][tbState];
 		double randNum = CepacUtil::getRandomDouble(80060, patient);
 		if (randNum < probLTFU)
 			setTBLTFU();
 	}
-
-
+	if(patient->getTBState()->hasNextTreatmentAvailable){
+		startNextTBTreatment();
+	}
 } /* end performTBLTFUUpdates */
 
 
@@ -700,7 +819,7 @@ void TBClinicalUpdater::performTBProphProgramUpdates() {
 							nextProphIndex = i;
 							nextProphNum = simContext->getTBInputs()->prophOrder[i];
 							break;
-						}
+						}	
 					}
 				}
 			}
@@ -763,15 +882,8 @@ void TBClinicalUpdater::performTBTreatmentCostsUpdates(){
 
 	if (patient->getTBState()->isOnEmpiricTreatment || patient->getTBState()->isOnTreatment){
 		//Add costs related to tb treatment
-		int monthOfTreatmentStart;
+		int monthOfTreatmentStart = patient->getTBState()->monthOfTreatmentStart;
 		const double *costArray;
-		if (patient->getTBState()->isOnTreatment){
-			monthOfTreatmentStart = patient->getTBState()->monthOfTreatmentStart;
-		}
-		else{
-			monthOfTreatmentStart = patient->getTBState()->monthOfEmpiricTreatmentStart;
-		}
-
 
 		if ((patient->getGeneralState()->monthNum - monthOfTreatmentStart)%simContext->getTBInputs()->frequencyVisitCosts == 0){
 			costArray = simContext->getTBInputs()->treatedCostsVisit;
@@ -809,15 +921,15 @@ bool TBClinicalUpdater::evaluateStartTBDiagnostics(){
 		if (patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SYMPTOMS]){
 			double randNum = CepacUtil::getRandomDouble(80060, patient);
 			if (randNum < simContext->getTBInputs()->TBDiagnosticsInitSymptomsProb){
-				hasPassedOneCriteria = true;
+				hasPassedOneCriteria = true;		
 			}	
 			else{
 				hasFailedOneCriteria = true;
 			}	
 		}
 		else{
-				hasFailedOneCriteria = true;
-		}
+			hasFailedOneCriteria = true;
+		}	
 	}		
 	// TB Symptoms criteria are the only ones which are checked during the post-treatment diagnostics hiatus
 	if(patient->getTBState()->hasStoppedTreatmentOrEmpiric && (patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentOrEmpiricStop) < simContext->getTBInputs()->TBDiagnosticsInitMinMthsPostTreat){

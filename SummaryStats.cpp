@@ -297,7 +297,9 @@ void SummaryStats::writeSummariesFile() {
 		fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========" );
 		fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========" );
 		fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========" );
-		fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========\n" );
+		fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========" );
+		fprintf(summariesFile, 
+		"\t=========\t=========\t=========\n" );
 	CepacUtil::closeFile(summariesFile);
 } /* end writeSummariesFile */
 
@@ -358,5 +360,7 @@ void SummaryStats::writeSummariesFileHeader() {
     fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========" );
 	fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========" );
 	fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========" );
-	fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========\n" );
+	fprintf(summariesFile, "\t=========\t=========\t=========\t=========\t=========" );
+	fprintf(summariesFile, 
+	"\t=========\t=========\t=========\n" );
 } /* end writeSummariesFileHeader */

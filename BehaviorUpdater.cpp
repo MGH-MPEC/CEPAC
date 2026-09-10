@@ -138,9 +138,17 @@ void BehaviorUpdater::performMonthlyUpdates() {
 	if (patient->getMonitoringState()->currLTFUState == SimContext::LTFU_STATE_LOST) {
 		/** Return if we have not reached min months and there is not an acute OI */
 		int monthsLost = patient->getGeneralState()->monthNum - patient->getMonitoringState()->monthOfLTFUStateChange;
+
+		//Evaluate whether they have an active Chronic OI with symptoms that started this month, which would override the minimum months lost.
+		bool hasNewChrOISymptoms = false;
+		if(patient->getChronicOIState()->currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE && patient->getChronicOIState()->currChronicOISymptoms && patient->getChronicOIState()->monthOfSymptomStart == patient->getGeneralState()->monthNum){
+			hasNewChrOISymptoms = true;
+		}
+		
 		if ((monthsLost < simContext->getLTFUInputs()->minMonthsRemainLost) &&
-			!patient->getDiseaseState()->hasCurrTrueOI)
+			!(patient->getDiseaseState()->hasCurrTrueOI || hasNewChrOISymptoms)){
 			return;
+		}
 
 		/** Calculate the probability of return to care */
 		double logitRTC = simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_BACKGROUND];
@@ -157,6 +165,9 @@ void BehaviorUpdater::performMonthlyUpdates() {
 		if(patient->getTBState()->monthOfTBPosDiagnosis != SimContext::NOT_APPL && patient->getGeneralState()->monthNum == patient->getTBState()->monthOfTBPosDiagnosis + 1){
 			logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_TBPOS];
 		}
+		if (hasNewChrOISymptoms){
+			logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_CHRONICOISYMP];
+		}
 		double probRTC = pow(1 + exp(0 - logitRTC), -1);
 
 		/** Roll for return to care and update state if it occurs */
@@ -166,7 +177,11 @@ void BehaviorUpdater::performMonthlyUpdates() {
 			/** Set TB RTC if TB module and TB LTFU are enabled and patient is currently TB LTFU from integrated HIV/TB clinic*/
 			if ((patient->getTBState()->careState == SimContext::TB_CARE_LTFU) && simContext->getTBInputs()->isIntegrated) {
 				setTBRTC();
-			}	
+			}
+			/** Set Chronic OI RTC if Chronic OI module and Chronic OI LTFU are enabled and patient is currently LTFU from integrated HIV/Chronic OI clinic*/
+			if ((patient->getChronicOIState()->careState == SimContext::CHRONIC_OI_CARE_LTFU) && simContext->getChronicOIInputs()->isIntegrated) {
+				setChronicOIRTC();
+			}		
 			/** If RTC, set the month of next clinic visit to the current month */
 			scheduleRegularClinicVisit(true, patient->getGeneralState()->monthNum);
 
@@ -337,18 +352,35 @@ void BehaviorUpdater::performMonthlyUpdates() {
 										nextProphIndex = i;
 										nextProphNum = simContext->getTBInputs()->prophOrder[i];
 										break;
-									}
+									}	
 								}
 							}
 						}
 						setNextTBProph(hasNext, nextProphIndex, nextProphNum);
-					}	
+					}
 				}
 			}
 			// if they were scheduled to start proph later this month or in a subsequent month then unschedule it
 			else if(patient->getTBState()->isScheduledForProph && !simContext->getTBInputs()->allowTBProphStartWhileHIVLTFU && (patient->getGeneralState()->monthNum <= patient->getTBState()->monthOfProphStart)){
 				unscheduleNextTBProph();
 			}	
+		}
+		/** Similar check for whether changes are needed to the patient's Chronic OI care state at an integrated HIV/Chronic OI clinic */
+		if (simContext->getChronicOIInputs()->enableChronicOI && simContext->getChronicOIInputs()->useChronicOILTFU && simContext->getChronicOIInputs()->isIntegrated){
+			if (patient->getChronicOIState()->careState == SimContext::CHRONIC_OI_CARE_IN_CARE){
+				setChronicOILTFU();
+			}
+			// if patient is not in Chronic OI care or in Chronic OI care but still on proph roll for proph stop
+			if(patient->getChronicOIState()->isOnProph){
+				double randNum = CepacUtil::getRandomDouble(30031, patient);
+				if(randNum < simContext->getChronicOIInputs()->probStopChronicOIProphAtHIVLTFU){
+					stopCurrChronicOIProph();
+				}	
+			}
+			// if they were scheduled to start Chronic OI proph later this month or in a subsequent month then unschedule it
+			else if(patient->getChronicOIState()->isScheduledForProph && !simContext->getChronicOIInputs()->allowChronicOIProphStartWhileHIVLTFU && (patient->getGeneralState()->monthNum <= patient->getChronicOIState()->monthOfProphStart)){
+				unscheduleNextChronicOIProph();
+			}		
 		}
 		/** If newly LTFU, stop the current ART and determine if previous ART regimen should be restarted at return
 			instead of proceeding to the next one (default) */

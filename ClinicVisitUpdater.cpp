@@ -479,7 +479,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 		//Check to see if stopping is due to chronic tox and set the next line accordingly
 		if (stopType == SimContext::ART_STOP_CHRN_TOX){
             setNextARTRegimen(true, patient->getARTState()->chronicToxSwitchToLine);
-		}
+        }
 		/** Stop the ART regimen and set target HVL back to the setpoint */
 		stopCurrARTRegimen(stopType);
 		setTargetHVLStrata(patient->getDiseaseState()->setpointHVLStrata);
@@ -559,6 +559,10 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 	bool rtcStart = false;
 	bool stiRestart = false;
 	if (!patient->getARTState()->isOnART) {
+		// If they are currently not or ART or able to start ART safely due to treatment for Active Chronic OI there is nothing more to do so return
+		if(patient->getChronicOIState()->isOnTreatment && patient->getGeneralState()->monthNum < patient->getChronicOIState()->minMonthNumForSafeART){
+			return;
+		}
 		// If returning to care and was on ART when lost, ART should be restarted
 		if ((patient->getMonitoringState()->currLTFUState == SimContext::LTFU_STATE_RETURNED && patient->getMonitoringState()->monthOfLTFUStateChange == patient->getGeneralState()->monthNum)){
 			rtcStart = true;
@@ -595,7 +599,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 									hasNext = true;
 									nextRegimen = i;
 									break;
-								}	
+								}
 							}
 						}
 						setNextARTRegimen(hasNext, nextRegimen);
@@ -830,7 +834,6 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				// if this is their first success on the regimen, update the patient state to indicate that they have been successful on it, then update the CD4 envelopes if enabled
 				if (!patient->getARTState()->hadSuccessOnRegimen)
 					setSuccessfulARTRegimen();
-
 				if (!patient->getARTState()->overallCD4Envelope.isActive) {
 					setCD4EnvelopeRegimen(SimContext::ENVL_CD4_OVERALL, currRegimen);
 					setCD4EnvelopeSlope(SimContext::ENVL_CD4_OVERALL, cd4Slope);
@@ -850,7 +853,6 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				// if this is their first success on the regimen, update the patient state to indicate that they have been successful on it, then update the CD4 envelopes if enabled
 				if (!patient->getARTState()->hadSuccessOnRegimen)
 					setSuccessfulARTRegimen();
-
 				if (!patient->getARTState()->overallCD4Envelope.isActive) {
 					setCD4EnvelopeRegimen(SimContext::ENVL_CD4_OVERALL, currRegimen);
 					setCD4EnvelopeSlope(SimContext::ENVL_CD4_OVERALL, cd4Slope);
@@ -871,7 +873,6 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				// if this is their first success on the regimen, update the patient state to indicate that they have been successful on it, then update the CD4 envelopes if enabled
 				if (!patient->getARTState()->hadSuccessOnRegimen)
 					setSuccessfulARTRegimen();
-
 				if (!patient->getARTState()->overallCD4PercentageEnvelope.isActive) {
 					setCD4EnvelopeRegimen(SimContext::ENVL_CD4_PERC_OVERALL, currRegimen);
 					setCD4EnvelopeSlope(SimContext::ENVL_CD4_PERC_OVERALL, cd4PercSlope);
@@ -1060,8 +1061,8 @@ bool ClinicVisitUpdater::evaluateStartARTPolicy() {
 	if (patient->getMonitoringState()->hasObservedCD4){
 		double observedCD4 = patient->getMonitoringState()->currObservedCD4;
 		if((observedCD4 >= startART.CD4BoundsOnly[SimContext::LOWER_BOUND]) &&
-			(observedCD4 <= startART.CD4BoundsOnly[SimContext::UPPER_BOUND])) {
-				return true;
+		(observedCD4 <= startART.CD4BoundsOnly[SimContext::UPPER_BOUND])) {
+			return true;
 		}
 	}
 
@@ -1099,10 +1100,10 @@ bool ClinicVisitUpdater::evaluateStartARTPolicy() {
 	if (patient->getMonitoringState()->hasObservedCD4){
 		double observedCD4 = patient->getMonitoringState()->currObservedCD4;
 		if ((observedCD4 >= startART.CD4BoundsWithOIs[SimContext::LOWER_BOUND]) &&
-			(observedCD4 <= startART.CD4BoundsWithOIs[SimContext::UPPER_BOUND])) {
-				for (int i = 0; i < SimContext::OI_NUM; i++) {
-					if (startART.OIHistoryWithCD4[i] && (patient->getMonitoringState()->numObservedOIsTotal[i] > 0)) {
-						return true;
+		(observedCD4 <= startART.CD4BoundsWithOIs[SimContext::UPPER_BOUND])) {
+			for (int i = 0; i < SimContext::OI_NUM; i++) {
+				if (startART.OIHistoryWithCD4[i] && (patient->getMonitoringState()->numObservedOIsTotal[i] > 0)) {
+					return true;
 				}
 			}
 		}
@@ -1163,9 +1164,9 @@ bool ClinicVisitUpdater::evaluateStartARTPolicyPeds() {
 	if (patient->getMonitoringState()->hasObservedHVLStrata){
 		SimContext::HVL_STRATA observedHVL = patient->getMonitoringState()->currObservedHVLStrata;
 		if((observedHVL >= startART.HVLBounds[artLineNum][SimContext::LOWER_BOUND]) &&
-			(observedHVL <= startART.HVLBounds[artLineNum][SimContext::UPPER_BOUND])) {
-	
-				return true;
+		(observedHVL <= startART.HVLBounds[artLineNum][SimContext::UPPER_BOUND])) {
+
+			return true;
 		}
 	}
 
@@ -1474,7 +1475,7 @@ bool ClinicVisitUpdater::evaluateSTIInitialStopPolicy() {
 	if (patient->getMonitoringState()->hasObservedCD4){
 		double observedCD4 = patient->getMonitoringState()->currObservedCD4;
 		if ((observedCD4 >= policy.CD4BoundsWithOIs[SimContext::LOWER_BOUND]) &&
-			(observedCD4 <= policy.CD4BoundsWithOIs[SimContext::UPPER_BOUND])) {
+		(observedCD4 <= policy.CD4BoundsWithOIs[SimContext::UPPER_BOUND])) {
 			for (int i = 0; i < SimContext::OI_NUM; i++) {
 				if (policy.OIHistoryWithCD4[i] && (patient->getMonitoringState()->numObservedOIsTotal[i] > 0)) {
 					return true;
@@ -1503,7 +1504,7 @@ SimContext::ART_FAIL_TYPE ClinicVisitUpdater::evaluateSTIEndpointPolicy() {
 	if (patient->getMonitoringState()->hasObservedCD4){
 		double observedCD4 = patient->getMonitoringState()->currObservedCD4;
 		if((observedCD4 >= policy.CD4BoundsOnly[SimContext::LOWER_BOUND]) &&
-		   (observedCD4 <= policy.CD4BoundsOnly[SimContext::UPPER_BOUND])) {
+		(observedCD4 <= policy.CD4BoundsOnly[SimContext::UPPER_BOUND])) {
 			return SimContext::ART_FAIL_IMMUNOLOGIC;
 		}
 	}

@@ -53,6 +53,8 @@ class Patient;
 #include "CHRMsUpdater.h"
 #include "TBDiseaseUpdater.h"
 #include "TBClinicalUpdater.h"
+#include "ChronicOIUpdater.h"
+#include "ChronicOIClinicalUpdater.h"
 #include "AcuteOIUpdater.h"
 #include "CD4HVLUpdater.h"
 #include "EndMonthUpdater.h"

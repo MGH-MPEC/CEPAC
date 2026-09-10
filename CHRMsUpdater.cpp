@@ -211,7 +211,7 @@ void CHRMsUpdater::performMonthlyUpdates() {
 			accumulateQOLModifier(simContext->getCHRMsInputs()->QOLModMultipleCHRMs[numCHRMs-2]);
 		}
 	}
-	
+		
 	if(totalProbDeath>0){
 		double partialSumProbDeath=0.0;
 		double randNum=CepacUtil::getRandomDouble(150040, patient);

@@ -58,8 +58,9 @@ public:
 		double costsART;
 		//OI Prohylaxis costs
 		double costsOIProph;
-		//TB Prophylaxis costs
+		//TB and Chronic OI Prophylaxis costs
 		double costsTBProph;
+		double costsChronicOIProph;
 		//CD4 HVL test costs
 		double costsCD4Testing;
 		double costsHVLTesting;
@@ -84,8 +85,14 @@ public:
 		//treated and untreated acute OI costs
 		double costsOITreatment;
 		double costsOITreatmentCategory[SimContext::COST_NUM_TYPES];
-		double costsOIUntreated;
-		double costsOIUntreatedCategory[SimContext::COST_NUM_TYPES];
+		double costsAcuteOIUntreated;
+		double costsAcuteOIUntreatedCategory[SimContext::COST_NUM_TYPES];
+
+		//Chronic OI clinic costs and untreated chronic OI costs
+		double costsChronicOIClinicVisits;
+		double costsChronicOIClinicVisitCategory[SimContext::COST_NUM_TYPES];
+		double costsChronicOIUntreated;
+		double costsChronicOIUntreatedCategory[SimContext::COST_NUM_TYPES];
 
 		//Toxicity costs
 		double costsToxicity;
@@ -104,6 +111,9 @@ public:
 
 		//TB treatment cost
 		double costsTBTreatment;
+
+		//Chronic OI treatment cost
+		double costsChronicOITreatmentRegimens;
 	};
 
 	/** class for stats for counts of events can by any cd4 strata*/
@@ -113,7 +123,9 @@ public:
 		int numToxicityCases;
 		//TB Events
 		int numTBInfections;
-		//OI Events
+		//Chronic OI Events
+		int numChronicOIInfections;
+		//Acute OI Events
 		int numOIEvents;
 		//Death Events
 		int numDeaths;

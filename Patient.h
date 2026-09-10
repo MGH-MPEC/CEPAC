@@ -600,7 +600,7 @@ public:
 		bool hasTrueHistoryTB;
 		/** True if the patient enters the model in either the Previously Treated or Treatment Default TB state */
 		bool observedHistActiveTBAtEntry;
-
+		
 		/** An array storing current results of all TB tests in the current test chain*/
 		SimContext::TB_DIAG_STATUS testResults[SimContext::TB_DIAG_TEST_ORDER_NUM];
 		/** The index of the current TB test in the testing chain - not the number of the test itself */
@@ -654,6 +654,8 @@ public:
 		/** True if the patient has a major toxicity from TB prophylaxis*/
 		bool hasMajorProphToxicity;
 
+		/** True if the patient is in TB care and was diagnosed with TB using a test; reset to false upon being unlinked */
+		int hasTBPosDiagnosis;
 		/** The most recent month number in which the patient received a TB positive diagnosis */
 		int monthOfTBPosDiagnosis;
 		/** True if the patient is on TB treatment*/
@@ -666,8 +668,14 @@ public:
 		bool everOnTreatmentOrEmpiricStartChain;
 		/** True if patient has ever started non-initial treatment or empiric */
 		bool everHadNonInitialTreatmentOrEmpiric;
+		/** True if the patient has had major toxicity on their most recent treatment line */
+		bool hasMajorTBTreatTox;
+		/** True if the patient has not had major toxicity on any of the three Empiric lines */
+		bool mayReceiveEmpiric;
+		/** For non-Empiric treatment, false if they have a major toxicity history on this line and its next line after toxicity is not -1*/
+		bool isTreatmentEligible[SimContext::TB_NUM_TREATMENTS];
 		/** True if the patient is scheduled for TB treatment*/
-		bool isScheduledForTreatment;
+		bool hasNextTreatmentAvailable;
 		/** True if the scheduled treatment result is predetermined */
 		bool setResultForScheduledTreatment;
 		/** True if the scheduled treatment is guaranteed to succeed (only valid if setResultForScheduledTreatment is true)*/
@@ -697,10 +705,6 @@ public:
 
 		/** True if the patient is on Empiric TB treatment */
 		bool isOnEmpiricTreatment;
-		int currEmpiricTreatmentNum;
-		int monthOfEmpiricTreatmentStart;
-		int previousEmpiricTreatmentDuration;
-		bool empiricTreatmentSuccess;
 		/** True if patient had major tox while on empiric or non-empiric TB treatment */
 		bool hadTreatmentMajorTox;
 
@@ -712,10 +716,147 @@ public:
 		bool willTreatmentDefault;
 		/** True if the patient will increase resistance upon default */
 		bool willIncreaseResistanceUponDefault;
+		/** True if the patient stopped TB treatment early while in an Active TB state */
+		bool hasIncompleteTreatment;
+		/** The line of treatment that was stopped by LTFU */
+		// TODO should I get rid of this? Seems like it could use mostRecentTreatNum now that they cannot go LTFU off treatment
+		int treatmentLineBeforeLTFU;
+	}; /* end TBState */
+
+	/** ChronicOIState holds information about the current chronic OI disease and treatment, and
+		information pertinent to future chronic OI treatment policy */
+	class ChronicOIState {
+	public:
+		/** The patient's current true chronic OI disease state*/
+		SimContext::CHRONIC_OI_STATE currTrueChronicOIState;
+		/** The most recent type of Chronic OI diagnostic result the patient has had, if any */
+		SimContext::CHRONIC_OI_DIAG_STATE mostRecentDiagnosticResult;
+		/** True if the patient has ever had a positive diagnosis */
+		bool everHadPosDiag;
+		/** The level of cure (via drugs and/or self cure) the patient has experienced in their current chronic OI disease state */
+		SimContext::CHRONIC_OI_CURE levelOfCure;
+		/** Bool indicating whether the patient has resistance to Chronic OI prophylaxis */
+		bool hasProphResistance;
+		/** Bool indicating whether the patient has resistance to Chronic OI treatment */
+		bool hasTreatmentResistance;
+		//** whether the patient has an unfavorable outcome
+		bool hasUnfavorableOutcome[SimContext::CHRONIC_OI_NUM_UNFAVORABLE];
+
+		/** The current status of the patient in the chronic OI care system*/
+		SimContext::CHRONIC_OI_CARE careState;
+		/** Tracking symptoms (signs of illness observed by patient and/or clinician; not necessarily their true health states) */
+		bool currChronicOISymptoms;
+		/** For people who have symptoms lasting more than one month, the month number in which those symptoms first appeared (only valid if currChronicOISymptoms is true) */
+		int monthOfSymptomStart;
+		
+		/** An int representing the last month number in which the patient initiated Chronic OI testing */
+		int monthOfLastDiagnosticInit;
+
+		/** An integer representing the last time the true chronic OI state changed*/
+		int monthOfChronicOIStateChange;
+		/** An integer for the month the patient transitioned out of the Active Chronic OI state, if this has happened since model entry (-1 otherwise) */
+		int monthOfActiveCure;
+		/** An integer representing the month the patient was infected with the chronic OI*/
+		int monthOfChronicOIInfection;
+		/** True if the patient has a true history of any kind of chronic OI, including before model start */
+		bool hasTrueHistoryChronicOI;
+		/** True if the patient has an observed history of either latent or active Chronic OI diagnosis and treatment (i.e., has been in one of the Prev Treated or Treat Default states) */
+		bool hasObservedHistChronicOI;
+		/** True if the patient enters the model with an observed history of chronic OI diagnosis and treatment (i.e., in one of the Prev Treated or Treat Default states) */
+		bool observedHistChronicOIAtEntry;
+		
+		/** An array storing current results of all chronic OI tests in the current test chain*/
+		SimContext::CHRONIC_OI_TEST_RESULT testResults[SimContext::CHRONIC_OI_DIAG_TEST_ORDER_NUM];
+		/** True if there are any tests available in the run */
+		bool chronicOITestAvailable; 
+		/** The index of the current test in the testing chain - i.e., whether it is the first or second test */
+		int currTestIndex;
+		/** Pending results for curr chronic OI test */
+		bool hasPendingResult;
+		bool willPickupResult;
+		SimContext::CHRONIC_OI_TEST_RESULT currPendingResult;
+		int monthOfResultPickup;
+		bool resetTestsOnPickup;
+		int currPendingResultTestNum;
+
+		/** True if the patient is eligible to receive chronic OI proph */
+		bool isEligibleForProph;
+		/** True if the patient has rolled for eligibility to chronic OI proph */
+		bool hasRolledForProphEligibility;
+		/** True if the patient is on chronic OI prophylaxis*/
+		bool isOnProph;
+		/** True if the patient has had chronic OI proph*/
+		bool hadProph;
+		/** True if the patient is scheduled for chronic OI prophylaxis*/
+		bool isScheduledForProph;
+		/** The current chronic OI prophylaxis the patient is on (only valid if isOnProph is true)*/
+		int currProphNum;
+		/** The index of the current chronic OI prophylaxis the patient is on */
+		int currProphIndex;
+		/** An integer representing the month the patient started chronic OI prophylaxis*/
+		int monthOfProphStart;
+		/** True if patient has ever stopped a line of proph */
+		bool hasCompletedProph;
+		int mostRecentProphNum;
+		/** An integer representing the month the patient stoped chronic OI prophylaxis */
+		int monthOfProphStop;
+		/** An integer representing the next chronic OI prophylaxis the patient would go on (only valid if hasNextProphAvailable is true)*/
+		int nextProphIndex;
+		int nextProphNum;
+		/** True if the patient has a next chronic OI prophylaxis available*/
+		bool hasNextProphAvailable;
+		/** True if the patient has a major toxicity from chronic OI prophylaxis*/
+		bool hasMajorProphToxicity;
+
+		/** Minimum month number for ART intiation/reinitiation after starting Chronic OI treatment */
+		int minMonthNumForSafeART;
+		/** True if the patient is on chronic OI treatment*/
+		bool isOnTreatment;
+		/** True if patient has ever received Chronic OI treatment - includes before model entry if initially in the Prev Treated or Treat Default States */
+		bool everOnTreatment;
+		/** True if patient has ever started non-initial treatment */
+		bool everHadNonInitialTreatment;
+		/** True if the patient is scheduled for chronic OI treatment*/
+		bool isScheduledForTreatment;
+		/** The patient's current chronic OI treatment num (only valid if isOnTreatment is true)*/
+		int currTreatmentNum;
+		/** The next chronic OI treatment num available to the patient*/
+		int nextTreatmentNum;
+		/** The number of times this line has been repeated */
+		int numRepeatCurrTreatment;
+		/** True if the next treatment is a repeat of the curr line */
+		bool nextTreatmentIsRepeat;
+		/** An integer representing the month the patient started chronic OI treatment*/
+		int monthOfTreatmentStart;
+		/** An integer representing the month patient most recently finished chronic OI Treatment */
+		int monthOfTreatmentStop;
+		/** An integer representing the month the first time the patient finished a chronic OI treatment line */
+		int monthOfInitialTreatmentStop;
+		/** An integer representing the time the patient has already been on the chronic OI treatment */
+		int previousTreatmentDuration;
+		/** True if the treatment is destined to succeed (only valid if isOnTreatment is true)*/
+		bool treatmentSuccess;
+		/** True if patient has stopped a treatment since model start - does not include treatment before model entry for those initially in Prev Treated or Treat Default states */
+		bool hasStoppedTreatment;
+		/** The most recent line of treatment the patient has been on */
+		int mostRecentTreatNum;
+
+		/** True if patient had major tox while on chronic OI treatment */
+		bool hasMajorTreatmentTox;
+
+		/**The month the patient was LTFU*/
+		int monthOfLTFU;
+		/** True if the patient will default if they remain LTFU, if they don't default they remain in active state */
+		bool willTreatmentDefault;
+		/** The month that the patient will no longer use Chronic OI treatment mortality multipliers if they remain ltfu after stopping treatment*/
+		int monthOfMortMultStop;
+		/** True if the patient will increase resistance upon default */
+		bool willHaveResistanceUponDefault;
 		/** The line of treatment that was stopped by LTFu */
 		bool hasIncompleteTreatment;
 		int incompleteTreatmentLine;
-	}; /* end TBState */
+	}; /* end ChronicOIState */
+
 
 	/* Accessor functions return const pointers to the Patient state subclass objects */
 	const GeneralState *getGeneralState();
@@ -725,6 +866,7 @@ public:
 	const ProphState *getProphState();
 	const ARTState *getARTState();
 	const TBState *getTBState();
+	const ChronicOIState *getChronicOIState();
 
 	/* Accessor functions return pointers to the CD4/HVL test state updaters */
 	CD4TestUpdater *getCD4TestUpdater();
@@ -764,6 +906,8 @@ private:
 	ARTState artState;
 	/** Patient state subclass object */
 	TBState tbState;
+	/** Patient state subclass object */
+	ChronicOIState chronicOIState;
 	/** State updater object */
 	BeginMonthUpdater beginMonthUpdater;
 	/** State updater object */
@@ -774,6 +918,8 @@ private:
 	DrugToxicityUpdater drugToxicityUpdater;
 	/** State updater object */
 	TBDiseaseUpdater tbDiseaseUpdater;
+	/** State updater object */
+	ChronicOIUpdater chronicOIUpdater;
 	/** State updater object */
 	AcuteOIUpdater acuteOIUpdater;
 	/** State updater object */
@@ -794,6 +940,8 @@ private:
 	ClinicVisitUpdater clinicVisitUpdater;
 	/** State updater object */
 	TBClinicalUpdater tbClinicalUpdater;
+	/** State updater object */
+	ChronicOIClinicalUpdater chronicOIClinicalUpdater;
 	/** State updater object */
 	EndMonthUpdater endMonthUpdater;
 };
@@ -833,6 +981,11 @@ inline const Patient::TBState *Patient::getTBState() {
 	return &tbState;
 }
 
+/** getChronicOIState returns a const pointer to the ChronicOIState object */
+inline const Patient::ChronicOIState *Patient::getChronicOIState() {
+	return &chronicOIState;
+}
+
 /** getCD4TestUpdater returns a pointer to the CD4 test state updater */
 inline CD4TestUpdater *Patient::getCD4TestUpdater() {
 	return &cd4TestUpdater;
@@ -859,6 +1012,7 @@ inline void Patient::setSimContext(SimContext *newSimContext){
 	chrmsUpdater.setSimContext(newSimContext);
 	drugToxicityUpdater.setSimContext(newSimContext);
 	tbDiseaseUpdater.setSimContext(newSimContext);
+	chronicOIUpdater.setSimContext(newSimContext);
 	acuteOIUpdater.setSimContext(newSimContext);
 	mortalityUpdater.setSimContext(newSimContext);
 	cd4HVLUpdater.setSimContext(newSimContext);
@@ -869,6 +1023,7 @@ inline void Patient::setSimContext(SimContext *newSimContext){
 	hvlTestUpdater.setSimContext(newSimContext);
 	clinicVisitUpdater.setSimContext(newSimContext);
 	tbClinicalUpdater.setSimContext(newSimContext);
+	chronicOIClinicalUpdater.setSimContext(newSimContext);
 	endMonthUpdater.setSimContext(newSimContext);
 }
 

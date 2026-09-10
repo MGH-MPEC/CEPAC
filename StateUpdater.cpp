@@ -158,15 +158,20 @@ void StateUpdater::setInitialTBProphState() {
 	patient->tbState.hasRolledEligibleForProph = false;
 } /* end setInitialTBProphState */
 
-/** \brief setInitialTBTreatmentState sets the initial TB treatment state to not be on TB treatment
+/** \brief setInitialTBTreatmentState sets the initial TB treatment state to not be on TB treatment 
  *
  *  Also sets the patient not to be scheduled to start any TB treatment and determines initial TB treatment history for those who start the model with such a history
  * */
 void StateUpdater::setInitialTBTreatmentState() {
-	patient->tbState.isScheduledForTreatment = false;
+	patient->tbState.hasNextTreatmentAvailable = false;
 	patient->tbState.isOnTreatment = false;
 	patient->tbState.isOnEmpiricTreatment = false;
 	patient->tbState.hasIncompleteTreatment = false;
+	patient->tbState.hasMajorTBTreatTox = false; 
+	patient->tbState.mayReceiveEmpiric = true;
+	for(int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++){
+		patient->tbState.isTreatmentEligible[i] = true;
+	}
 	patient->tbState.everHadNonInitialTreatmentOrEmpiric = false;
 	patient->tbState.willIncreaseResistanceUponDefault = false;
 	patient->tbState.monthOfMortEfficacyStop = SimContext::NOT_APPL;
@@ -182,8 +187,8 @@ void StateUpdater::setInitialTBTreatmentState() {
 		int monthsSinceInitTreatStop = (int) (CepacUtil::getRandomGaussian(monthsSinceStopMean, monthsSinceStopStdDev, 13020, patient) + 0.5);
 		if(patient->tbState.currTrueTBDiseaseState == SimContext::TB_STATE_TREAT_DEFAULT){
 			patient->tbState.everCompletedTreatmentOrEmpiric = false;
-			if(monthsSinceInitTreatStop < simContext->getTBInputs()->monthsToLongTermEffectsLTFU + 1){
-				monthsSinceInitTreatStop = simContext->getTBInputs()->monthsToLongTermEffectsLTFU + 1;
+			if(monthsSinceInitTreatStop < simContext->getTBInputs()->unfinishedTreatEffHorizon + 1){
+				monthsSinceInitTreatStop = simContext->getTBInputs()->unfinishedTreatEffHorizon + 1;
 			}
 		}
 		// Previously Treated
@@ -196,16 +201,8 @@ void StateUpdater::setInitialTBTreatmentState() {
 		patient->tbState.monthOfInitialTreatmentStop = -1 * monthsSinceInitTreatStop;
 		patient->tbState.monthOfTreatmentOrEmpiricStop = patient->tbState.monthOfInitialTreatmentStop;
 		// Determine the initial TB treatment line they stopped before model entry - the assumption is made that their TB strain was identified correctly because they were successfully cured by this treatment
-		int lineNum = SimContext::TB_NUM_TREATMENTS - 1;
-		SimContext::TB_STRAIN obsvStrain = patient->tbState.currTrueTBResistanceStrain;
-		double randNum = CepacUtil::getRandomDouble(13021, patient);
-		for (int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++) {
-			if (randNum < simContext->getTBInputs()->TBTreatmentProbInitialLine[0][obsvStrain][i]) {
-				lineNum = i;
-				break;
-			}
-			randNum -= simContext->getTBInputs()->TBTreatmentProbInitialLine[0][obsvStrain][i];
-		}
+		int lineNum = getTBTreatmentLine(patient->tbState.currTrueTBResistanceStrain, false);
+		
 		patient->tbState.mostRecentTreatNum = lineNum;
 	}
 	else{
@@ -214,6 +211,72 @@ void StateUpdater::setInitialTBTreatmentState() {
 		patient->tbState.everCompletedTreatmentOrEmpiric = false;
 	}
 } /* end setInitialTBTreatmentState */
+
+/** \brief setInitialChronicOIProphState sets the initial Chronic OI proph state to not be on any Chronic OI prophs
+ *
+ *  Also sets the patient to not be scheduled to start any Chronic OI proph
+ * */
+void StateUpdater::setInitialChronicOIProphState() {
+	patient->chronicOIState.isOnProph = false;
+	patient->chronicOIState.isScheduledForProph = false;
+	patient->chronicOIState.hasCompletedProph = false;
+	patient->chronicOIState.isEligibleForProph = false;
+	patient->chronicOIState.hasRolledForProphEligibility = false;
+} /* end setInitialChronicOIProphState */
+
+/** \brief setInitialChronicOITreatmentState sets the initial Chronic OI treatment state to not be on Chronic OI treatment
+ *
+ *  Also sets the patient to not be scheduled to start any Chronic OI treatment and determines the initial treatment history if the patient starts the model with a history of Chronic OI diagnosis and treatment
+ * */
+void StateUpdater::setInitialChronicOITreatmentState() {
+	patient->chronicOIState.minMonthNumForSafeART = SimContext::NOT_APPL;
+	patient->chronicOIState.monthOfMortMultStop = SimContext::NOT_APPL;
+	patient->chronicOIState.isOnTreatment = false;
+	patient->chronicOIState.everHadNonInitialTreatment = false;
+	patient->chronicOIState.isScheduledForTreatment = false;
+	patient->chronicOIState.hasIncompleteTreatment = false;
+	patient->chronicOIState.willHaveResistanceUponDefault = false;
+	for(int i = 0; i < SimContext::CHRONIC_OI_NUM_UNFAVORABLE; i++)
+		patient->chronicOIState.hasUnfavorableOutcome[i] = false;
+	if(patient->chronicOIState.observedHistChronicOIAtEntry){
+		patient->chronicOIState.everOnTreatment = true;
+		patient->chronicOIState.hasStoppedTreatment = true;
+		double monthsSinceStopMean = simContext->getChronicOIInputs()->monthsSinceInitTreatStopMean;
+		double monthsSinceStopStdDev = simContext->getChronicOIInputs()->monthsSinceInitTreatStopStdDev;
+		int monthsSinceInitTreatStop = (int) (CepacUtil::getRandomGaussian(monthsSinceStopMean, monthsSinceStopStdDev, 13010, patient) + 0.5);
+		if(patient->chronicOIState.levelOfCure == SimContext::CHRONIC_OI_CURE_PARTIAL && monthsSinceInitTreatStop < simContext->getChronicOIInputs()->monthsToLongTermEffectsLTFU){
+			monthsSinceInitTreatStop = simContext->getChronicOIInputs()->monthsToLongTermEffectsLTFU + 1;
+		}
+		else if (monthsSinceInitTreatStop < 1){
+			monthsSinceInitTreatStop = 1;
+		}	
+		patient->chronicOIState.monthOfInitialTreatmentStop = -1 * monthsSinceInitTreatStop;
+		patient->chronicOIState.monthOfTreatmentStop = patient->chronicOIState.monthOfInitialTreatmentStop;
+		// Roll for the treatment line they were on - the simplifying assumption is made that they had to have been correctly diagnosed in order to experience this level of cure, and that they only had one round of treatment (the initial line)
+
+		int lineNum = SimContext::CHRONIC_OI_NUM_TREATMENTS - 1;
+		double randNum = CepacUtil::getRandomDouble(13011, patient);
+		SimContext::CHRONIC_OI_DIAG_STATE diagType = SimContext::CHRONIC_OI_DIAG_POS_LATENT;
+		if(patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_PREV_TREATED_ACTIVE || patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE_TREAT_DEFAULT){
+			diagType = SimContext::CHRONIC_OI_DIAG_POS_ACTIVE;
+		}
+
+		for (int i = 0; i < SimContext::CHRONIC_OI_NUM_TREATMENTS; i++) {
+			if (randNum < simContext->getChronicOIInputs()->chronicOITreatmentProbInitialLine[diagType][i]) {
+				lineNum = i;
+				break;
+			}
+			randNum -= simContext->getChronicOIInputs()->chronicOITreatmentProbInitialLine[diagType][i];
+		}
+		patient->chronicOIState.mostRecentTreatNum = lineNum;
+	}
+	else{
+		patient->chronicOIState.everOnTreatment = false;
+		patient->chronicOIState.hasStoppedTreatment = false;
+	}
+	
+} /* end setInitialChronicOITreatmentState */
+
 
 /** \brief incrementMonth increments the simulation month number and patient age by 1
  *
@@ -3208,6 +3271,15 @@ void StateUpdater::setTBTracker(SimContext::TB_TRACKER tracker, bool trackerStat
 	patient->tbState.currTrueTBTracker[tracker] = trackerStatus;
 } /* end setTBTracker */
 
+/** \brief setMortMultEffHorizon flags Active TB patients as having stopped treatment early and  sets the month of mortality multiplier stop to the specified month number 
+ * \param monthNum an int representing the month the multiplier will stop being applied;
+ * the horizon month gets reset to SimContext::NOT_APPL every time they start treatment
+ **/
+void StateUpdater::setMortMultEffHorizon(int monthNum){
+	patient->tbState.hasIncompleteTreatment = true;
+	patient->tbState.monthOfMortEfficacyStop = monthNum;
+}
+
 /** \brief setTBResistanceStrain updates the TB disease drug resistance
  * \param newTBStrain a SimContext::TB_STRAIN that the patient will be set to be resistant to -- any previous resistance is overridden by this state
  **/
@@ -3234,8 +3306,9 @@ void StateUpdater::setObservedTBResistanceStrain(bool hasObserved, SimContext::T
  **/
 void StateUpdater::setObservedHistTBResistanceStrain(bool hasHist, SimContext::TB_STRAIN obsvStrain){
 	patient->tbState.hasHistObservedTBResistanceStrain = hasHist;
-	if (hasHist)
+	if (hasHist){
 		patient->tbState.observedHistTBResistanceStrain = obsvStrain;
+	}
 } /* end setObservedHistTBResistanceStrain */
 
 /** \brief setTBCareState updates the TB care state
@@ -3243,6 +3316,9 @@ void StateUpdater::setObservedHistTBResistanceStrain(bool hasHist, SimContext::T
  **/
 void StateUpdater::setTBCareState(SimContext::TB_CARE newTBCareState){
 	patient->tbState.careState = newTBCareState;
+	if(newTBCareState == SimContext::TB_CARE_UNLINKED){
+		patient->tbState.hasTBPosDiagnosis = false;
+	}
 }/* end setTBCareState */
 
 /** \brief  setTBTestResult sets the test result for a TB test
@@ -3252,6 +3328,45 @@ void StateUpdater::setTBCareState(SimContext::TB_CARE newTBCareState){
 void StateUpdater::setTBTestResult(SimContext::TB_DIAG_STATUS result, int testIndex){
 	patient->tbState.testResults[testIndex] = result;
 }/* end setTBTestResult */
+
+/** \brief rollToStartEmpiric rolls for whether the patient will link to TB Care and start Empiric treatment after it is offered. 
+**/
+void StateUpdater::rollToStartEmpiric(){
+	//Roll for provisional linkage to care to start Empiric treatment 
+	double probLink = simContext->getTBInputs()->probLinkTBTreatmentNonIntegrated;
+	if (simContext->getTBInputs()->isIntegrated)
+		probLink = simContext->getTBInputs()->probLinkTBTreatmentIntegrated;
+	double randNum = CepacUtil::getRandomDouble(100145, patient);
+	if(randNum < probLink){
+		//Set their TB state to in care
+		setTBCareState(SimContext::TB_CARE_IN_CARE);
+		// Output tracing if enabled
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d PROVISIONALLY LINKING TO TB CARE FOR EMPIRIC TREATMENT\n", patient->generalState.monthNum);
+		}
+		//Roll for which line to start
+		SimContext::TB_STRAIN empiricStrain = SimContext::TB_STRAIN_DS;
+		if (patient->tbState.hasHistObservedTBResistanceStrain){
+			if (patient->tbState.observedHistTBResistanceStrain == SimContext::TB_STRAIN_MDR){
+				randNum = CepacUtil::getRandomDouble(100140, patient);
+				if (randNum < simContext->getTBInputs()->probEmpiricWithObservedHistMDR)
+					empiricStrain = SimContext::TB_STRAIN_MDR;
+			}
+			else if(patient->tbState.observedHistTBResistanceStrain == SimContext::TB_STRAIN_XDR){
+				randNum = CepacUtil::getRandomDouble(100140, patient);
+				if (randNum < simContext->getTBInputs()->probEmpiricWithObservedHistXDR)
+					empiricStrain = SimContext::TB_STRAIN_XDR;
+			}
+		}
+		setNextTBTreatment(simContext->getTBInputs()->empiricTreatmentNum[empiricStrain]);
+		startNextTBTreatment();
+	}
+	else{
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d EMPIRIC TREATMENT OFFERED BUT NOT STARTED\n", patient->generalState.monthNum);
+		}
+	}
+} /*end rollToStartEmpiric */
 
 /** \brief startTBTesting sets the index of the current test to the beginning, identifies the next test (if any), and initalizes all test results and pickup times to none
  **/
@@ -3275,11 +3390,10 @@ void StateUpdater::startTBTesting(){
 }/* end startTBTesting */
 
 /** \brief resetTBTesting sets the index of the current test to N/A, and the next test to the first test (or to N/A if none is available) and removes results 
- * \param removeObsvStrain a bool defaulting to true for whether to remove the observed TB resistance strain
  * \param removePendingDSTResult a bool defaulting to true for whether to remove the pending DST result and unschedule its pickup
- * \param isInit a bool indicating whether this is called at initiation 
+ * \param isInit a bool defaulting to false indicating whether this is called at initiation 
  **/
-void StateUpdater::resetTBTesting(bool removeObsvStrain, bool removePendingDSTResult, bool isInit){
+void StateUpdater::resetTBTesting(bool removePendingDSTResult, bool isInit){
 	//Set curr index and next index
 	setCurrTBTestIndex(SimContext::NOT_APPL);
 
@@ -3296,20 +3410,16 @@ void StateUpdater::resetTBTesting(bool removeObsvStrain, bool removePendingDSTRe
 	if (removePendingDSTResult)
 		setTBDSTTestResultPickup(false, SimContext::TB_STRAIN_DS, -1);
 
-	//Remove obsv Tb strain
-	if (removeObsvStrain)
-		setObservedTBResistanceStrain(false);
-
 	//Initialize month of TB positive diagnosis if called as part of initiation, otherwise do the usual trace for calling function during the run
 	if(isInit){
 		patient->tbState.monthOfTBPosDiagnosis = SimContext::NOT_APPL;
-		// For now, using -2 for those who start in Treat Default state - i.e., the minimum number of months ago they could have been diagnosed - to avoid needing another state variable just for one proph policy 
-		if(patient->tbState.observedHistActiveTBAtEntry && patient->tbState.currTrueTBDiseaseState == SimContext::TB_STATE_TREAT_DEFAULT){
+		// For now, using -2 for those who start in Treat Default or Previously Treated state - i.e., the minimum number of months ago they could have been diagnosed - to avoid needing another state variable just for one proph policy 
+		if(patient->tbState.observedHistActiveTBAtEntry){
 			patient->tbState.monthOfTBPosDiagnosis = -2;
 		}
 	}
 	else if(patient->generalState.tracingEnabled){
-		tracer->printTrace(1, "**%d TB TESTING RESET, Patient must meet TB testing initiation criteria to resume testing \n", patient->generalState.monthNum);	
+		tracer->printTrace(1, "**%d TB TESTING RESET, Patient must meet TB testing initiation criteria to resume testing. DST %s \n", patient->generalState.monthNum, removePendingDSTResult? "cleared":"not cleared");	
 	}	
 }/* end resetTBTesting */
 
@@ -3343,7 +3453,7 @@ bool StateUpdater::performTBTest(int testNum, bool performDST){
 	SimContext::TBInputs::TBTest tbTest = simContext->getTBInputs()->TBTests[testNum];
 
 	//Roll for starting empiric therapy upon test offer
-	if (!patient->tbState.isOnEmpiricTreatment && !patient->tbState.hadTreatmentMajorTox){
+	if (!patient->tbState.isOnEmpiricTreatment && patient->tbState.mayReceiveEmpiric){
 		double randNum = CepacUtil::getRandomDouble(100100, patient);
 		double probEmpiric = 0;
 		if (!patient->monitoringState.isDetectedHIVPositive){
@@ -3361,28 +3471,14 @@ bool StateUpdater::performTBTest(int testNum, bool performDST){
 				probEmpiric = tbTest.probEmpiricTestOfferAsymptomaticHIVPos[currCD4Strata];
 		}
 		if (randNum < probEmpiric){
-			//Roll for which line to start
-			SimContext::TB_STRAIN empiricStrain = SimContext::TB_STRAIN_DS;
-			if (patient->tbState.hasHistObservedTBResistanceStrain){
-				if (patient->tbState.observedHistTBResistanceStrain == SimContext::TB_STRAIN_MDR){
-					randNum = CepacUtil::getRandomDouble(100140, patient);
-					if (randNum < simContext->getTBInputs()->probEmpiricWithObservedHistMDR)
-						empiricStrain = SimContext::TB_STRAIN_MDR;
-				}
-				else if(patient->tbState.observedHistTBResistanceStrain == SimContext::TB_STRAIN_XDR){
-					randNum = CepacUtil::getRandomDouble(100140, patient);
-					if (randNum < simContext->getTBInputs()->probEmpiricWithObservedHistXDR)
-						empiricStrain = SimContext::TB_STRAIN_XDR;
-				}
-			}
-
-			startEmpiricTBTreatment(simContext->getTBInputs()->empiricTreatmentNum[empiricStrain]);
+			//Roll for provisional linkage to care to start Empiric treatment 
+			rollToStartEmpiric();
 		}
 	}
 
-	//Roll for prob of test accept
+	//Roll for prob of test perform (might not be accepted, or other issues can occur - e.g., the patient might not be able to give a sputum sample)
 	double randNum = CepacUtil::getRandomDouble(100130, patient);
-	if (randNum < tbTest.probAccept){
+	if (randNum < tbTest.probPerform){
 
 		//increment costs and qol for test
 		incrementCostsTBTest(tbTest.initCost, 0.0, testNum);
@@ -3390,7 +3486,7 @@ bool StateUpdater::performTBTest(int testNum, bool performDST){
 
 		// Output tracing if enabled
 		if (patient->generalState.tracingEnabled) {
-			tracer->printTrace(1, "**%d TB TEST %d ACCEPTED, %1.2lf QAred, $ %1.0lf;\n",
+			tracer->printTrace(1, "**%d TB TEST %d PERFORMED, %1.2lf QAred, $ %1.0lf;\n",
 				patient->generalState.monthNum,
 				testNum,
 				patient->generalState.QOLValue,
@@ -3398,7 +3494,7 @@ bool StateUpdater::performTBTest(int testNum, bool performDST){
 		}
 
 		//Roll for starting empiric therapy while waiting for results
-		if (!patient->tbState.isOnEmpiricTreatment && !patient->tbState.hadTreatmentMajorTox){
+		if (!patient->tbState.isOnEmpiricTreatment && patient->tbState.mayReceiveEmpiric){
 			randNum = CepacUtil::getRandomDouble(100140, patient);
 			double probEmpiric = 0;
 			if (!patient->monitoringState.isDetectedHIVPositive){
@@ -3416,22 +3512,7 @@ bool StateUpdater::performTBTest(int testNum, bool performDST){
 					probEmpiric = tbTest.probEmpiricAwaitingResultsAsymptomaticHIVPos[currCD4Strata];
 			}
 			if (randNum < probEmpiric){
-				//Roll for which line to start
-				SimContext::TB_STRAIN empiricStrain = SimContext::TB_STRAIN_DS;
-				if (patient->tbState.hasHistObservedTBResistanceStrain){
-					if (patient->tbState.observedHistTBResistanceStrain == SimContext::TB_STRAIN_MDR){
-						randNum = CepacUtil::getRandomDouble(100140, patient);
-						if (randNum < simContext->getTBInputs()->probEmpiricWithObservedHistMDR)
-							empiricStrain = SimContext::TB_STRAIN_MDR;
-					}
-					else if(patient->tbState.observedHistTBResistanceStrain == SimContext::TB_STRAIN_XDR){
-						randNum = CepacUtil::getRandomDouble(100140, patient);
-						if (randNum < simContext->getTBInputs()->probEmpiricWithObservedHistXDR)
-							empiricStrain = SimContext::TB_STRAIN_XDR;
-					}
-				}
-
-				startEmpiricTBTreatment(simContext->getTBInputs()->empiricTreatmentNum[empiricStrain]);
+				rollToStartEmpiric();
 			}
 		}
 
@@ -3483,7 +3564,7 @@ bool StateUpdater::performTBTest(int testNum, bool performDST){
 				tracer->printTrace(1, "**%d TB TEST %d, pickup in month:%d, result:%s;\n", patient->generalState.monthNum,
 						testNum,
 						patient->generalState.monthNum + monthsToPickup,
-						SimContext::TB_DIAG_STATUS_STRS[result]);
+						SimContext::DIAG_STATUS_STRS[result]);
 
 
 		}//end will pickup test
@@ -3550,7 +3631,7 @@ bool StateUpdater::performTBTest(int testNum, bool performDST){
 
 		//Reset tests if allow no diagnosis - includes clearing pending DST since they are not completing the full testing algorithm
 		if(simContext->getTBInputs()->TBDiagnosticAllowNoDiagnosis){
-			resetTBTesting(false);
+			resetTBTesting();
 		}
 	}
 
@@ -3667,17 +3748,23 @@ void StateUpdater::performTBDiagnosis(int currIndex, bool atInit){
 			if (patient->generalState.tracingEnabled) {
 				tracer->printTrace(1, "**%d TB TESTING FINISHED, Final Result: Pos;\n", patient->generalState.monthNum);
 			}
-			double randNum = CepacUtil::getRandomDouble(100130, patient);
-			double probLink;
-			if (simContext->getTBInputs()->isIntegrated)
-				probLink = simContext->getTBInputs()->probLinkTBTreatmentIntegrated;
-			else
-				probLink = simContext->getTBInputs()->probLinkTBTreatmentNonIntegrated;
-			if (randNum < probLink){
+			// Empiric patients transition from provisional linkage to full linkage upon positive diagnosis
+			if(patient->tbState.isOnEmpiricTreatment){
 				willLink = true;
 			}
-			//reset tests - pending DST results may still be returned (and potentially used to update treatment if they linked) but otherwise they have completed the algorithm
-			resetTBTesting(false, false);
+			else{
+				double randNum = CepacUtil::getRandomDouble(100130, patient);
+				double probLink = simContext->getTBInputs()->probLinkTBTreatmentNonIntegrated;
+				if (simContext->getTBInputs()->isIntegrated){
+					probLink = simContext->getTBInputs()->probLinkTBTreatmentIntegrated;
+				}
+				if (randNum < probLink){
+					willLink = true;
+				}
+			}
+			//reset tests - pending DST results may still be returned (and potentially used to update treatment) if they will be in TB care to receive them, but otherwise they have completed the algorithm
+			// DST results can only be returned to people who are in TB care. This is because they don't have the capacity to store the records for people who do not link. 
+			resetTBTesting(!willLink);
 		}
 		else{
 			// Past positive TB diagnoses can be cleared if no changes in state have occurred since self-cure
@@ -3687,66 +3774,37 @@ void StateUpdater::performTBDiagnosis(int currIndex, bool atInit){
 			if (patient->generalState.tracingEnabled) {
 				tracer->printTrace(1, "**%d TB TESTING FINISHED TB NOT DETECTED\n", patient->generalState.monthNum);
 			}
-			//reset tests - pending DST results may still be returned but otherwise they have completed the algorithm
-			resetTBTesting(false, false);
+			//reset tests - DST results can still be returned to those on Empiric (who may have had a false negative keeping them from a full diagnosis)
+			// but otherwise they have completed the algorithm
+			resetTBTesting(!patient->tbState.isOnEmpiricTreatment);
 			// return - nothing more to do since they were not diagnosed with TB
 			return;
 		}
 	}	
+	// People on Empiric treatment do HIV screening updates at the end of the diagnostic algorithm if the result was positive. People with formal diagnoses need to wait for linkage to be confirmed (See TBClinicalUpdater::performTBTreatmentUpdates())
+	if(patient->tbState.isOnEmpiricTreatment){
+		screenForHIVwithTB();
+	}
 	if(willLink){		
 		//Set their TB state to in care
 		setTBCareState(SimContext::TB_CARE_IN_CARE);
-		// Output tracing if enabled
-		if (patient->generalState.tracingEnabled) {
-			tracer->printTrace(1, "**%d LINKING TO TB CARE\n", patient->generalState.monthNum);
-		}
-
 		//If patient is on empiric treatment transition them to real treatment
 		if (patient->tbState.isOnEmpiricTreatment){
 			//If patient has observed strain and empiric treatment is for different strain do not transition
 			bool doTransition = true;
 			if (patient->tbState.hasObservedTBResistanceStrain){
 				SimContext::TB_STRAIN obsvStrain = patient->tbState.currObservedTBResistanceStrain;
-				if (simContext->getTBInputs()->empiricTreatmentNum[obsvStrain] != patient->tbState.currEmpiricTreatmentNum)
+				if (simContext->getTBInputs()->empiricTreatmentNum[obsvStrain] != patient->tbState.currTreatmentNum){
 					doTransition = false;
+					stopCurrTBTreatment();
+				}
 			}
-			if(doTransition)
+			if(doTransition){
 				transitionEmpiricToRealTreatment();
-		}
-		// If patient is HIV Pos and has not yet linked to HIV care, roll for detection and schedule initial visit if so
-		if (patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG && !patient->monitoringState.isLinked){
-			double randNum = CepacUtil::getRandomDouble(140080, patient);
-			double probDet = 0;
-			if (simContext->getTBInputs()->isIntegrated)
-				probDet = simContext->getTBInputs()->probHIVDetUponLinkageIntegrated;
-			else
-				probDet = simContext->getTBInputs()->probHIVDetUponLinkageNonIntegrated;
-
-			if (randNum < probDet) {
-				if(patient->monitoringState.isDetectedHIVPositive){
-					setDetectedHIVState(true, SimContext::HIV_DET_TB_PREV_DET);
-					setLinkedState(true, SimContext::HIV_DET_TB_PREV_DET);
-				}	
-				else{
-					setDetectedHIVState(true, SimContext::HIV_DET_TB);
-					setLinkedState(true, SimContext::HIV_DET_TB);
-				}
-
-				// Set next month as a clinic visit
-				scheduleInitialClinicVisit(patient->generalState.monthNum +1);
-				if (patient->generalState.tracingEnabled){
-					tracer->printTrace(1, "**%d HIV DETECTED AND LINKED BY TB;\n", patient->generalState.monthNum);
-				}
 			}
 		}
-		//If they are HIV LTFU from an integrated TB/HIV clinic, check whether they should automatically be returned to care
-		else if(patient->monitoringState.careState == SimContext::HIV_CARE_LTFU && simContext->getTBInputs()->isIntegrated && simContext->getTBInputs()->RTCForHIVUponLinkageIntegrated){
-			setCurrLTFUState(SimContext::LTFU_STATE_RETURNED);
-			// Output tracing if enabled
-			if (patient->generalState.tracingEnabled) {
-				tracer->printTrace(1, "**%d PATIENT RETURNED TO CARE;\n", patient->generalState.monthNum);
-			}
-		}
+		// Wait until after the Empiric treatment updates before flagging them as being formally diagnosed (i.e.,no longer Empiric)
+		patient->tbState.hasTBPosDiagnosis = true;
 	} //end if link to TB care
 	else{
 		if (patient->generalState.tracingEnabled) {
@@ -3755,6 +3813,35 @@ void StateUpdater::performTBDiagnosis(int currIndex, bool atInit){
 	}
 }/* end performTBDiagnosis */
 
+/** \brief screenForHIVwithTB does HIV detection updates confirming the patient will be in care for at least one regimen */
+void StateUpdater::screenForHIVwithTB(){
+	// If patient is HIV Pos and has not yet linked to HIV care, roll for detection and schedule initial visit if so
+	if (patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG && !patient->monitoringState.isLinked){
+		double randNum = CepacUtil::getRandomDouble(140080, patient);
+		double probDet = 0;
+		if (simContext->getTBInputs()->isIntegrated)
+			probDet = simContext->getTBInputs()->probHIVDetUponLinkageIntegrated;
+		else
+			probDet = simContext->getTBInputs()->probHIVDetUponLinkageNonIntegrated;
+
+		if (randNum < probDet) {
+			if(patient->monitoringState.isDetectedHIVPositive){
+				setDetectedHIVState(true, SimContext::HIV_DET_TB_PREV_DET);
+				setLinkedState(true, SimContext::HIV_DET_TB_PREV_DET);
+			}	
+			else{
+				setDetectedHIVState(true, SimContext::HIV_DET_TB);
+				setLinkedState(true, SimContext::HIV_DET_TB);
+			}
+
+			// Set next month as a clinic visit
+			scheduleInitialClinicVisit(patient->generalState.monthNum +1);
+			if (patient->generalState.tracingEnabled){
+				tracer->printTrace(1, "**%d HIV DETECTED AND LINKED BY TB;\n", patient->generalState.monthNum);
+			}
+		}
+	}
+} /* end screenForHIVwithTB */
 
 /** \brief countInitialTBState counts the TB state/strain at entry and records it in the runStats
  *
@@ -3866,7 +3953,7 @@ void StateUpdater::setTBProphToxicity(bool isMajor) {
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	// Update the patient state and statistics for a major toxicity
 	if (isMajor){
-		patient->tbState.hasMajorProphToxicity = true; 
+		patient->tbState.hasMajorProphToxicity = true;
 		runStats->tbStats.numProphMajorToxicity[prophNum]++;
 		if (currTime) {
 			currTime->numTBProphMajorTox[prophNum]++;
@@ -3885,23 +3972,26 @@ void StateUpdater::setTBProphToxicity(bool isMajor) {
  * */
 void StateUpdater::startNextTBTreatment() {
 	// Update patient state for starting a new TB treatment line
-	patient->tbState.isOnTreatment = true;
+	if(patient->tbState.hasTBPosDiagnosis){
+		patient->tbState.isOnTreatment = true;
+	}
+	else{
+		patient->tbState.isOnEmpiricTreatment = true;
+	}
 	if (patient->tbState.everOnTreatmentOrEmpiric)
 		patient->tbState.everHadNonInitialTreatmentOrEmpiric = true;
 	patient->tbState.everOnTreatmentOrEmpiric = true;
 	patient->tbState.currTreatmentNum = patient->tbState.nextTreatmentNum;
 	patient->tbState.monthOfTreatmentStart = patient->generalState.monthNum;
+	patient->tbState.hasIncompleteTreatment = false;
 	patient->tbState.monthOfMortEfficacyStop = SimContext::NOT_APPL;
-	bool wasScheduled = patient->tbState.isScheduledForTreatment;
-	patient->tbState.isScheduledForTreatment = false;
+	patient->tbState.hasNextTreatmentAvailable = false;
 	patient->tbState.mostRecentTreatNum = patient->tbState.currTreatmentNum;
+	patient->tbState.hasMajorTBTreatTox = false;
 
 	double cost = simContext->getTBInputs()->TBTreatments[patient->tbState.currTreatmentNum].costInitial;
 	incrementCostsTBTreatment(cost, patient->tbState.currTreatmentNum);
 
-	//Stop empiric therapy if any
-	if (patient->tbState.isOnEmpiricTreatment)
-		stopEmpiricTBTreatment();
 	//Unschedule any prophs and stop current prophs
 	if (patient->tbState.isScheduledForProph)
 		unscheduleNextTBProph();
@@ -3919,7 +4009,7 @@ void StateUpdater::startNextTBTreatment() {
 					prophIndex = i;
 					prophNum = simContext->getTBInputs()->prophOrder[i];
 					break;
-				}
+				}	
 			}
 		}
 		setNextTBProph(hasNext, prophIndex, prophNum);
@@ -3930,11 +4020,10 @@ void StateUpdater::startNextTBTreatment() {
 	else
 		patient->tbState.numRepeatCurrTreatment = 0;
 	// Roll for and update the destined outcome of the treatment
-	int treatNum = patient->tbState.currTreatmentNum;
-	SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
+	SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[patient->tbState.currTreatmentNum];
 
 	//Set the success/failure of this regimen if it is predetermined
-	if (wasScheduled && patient->tbState.setResultForScheduledTreatment){
+	if (patient->tbState.setResultForScheduledTreatment){
 		patient->tbState.treatmentSuccess = patient->tbState.scheduledTreatmentSuccess;
 		patient->tbState.setResultForScheduledTreatment = false;
 	}
@@ -3964,8 +4053,9 @@ void StateUpdater::startNextTBTreatment() {
 
 	// Output tracing if enabled
 	if (patient->generalState.tracingEnabled) {
-		tracer->printTrace(1, "**%d TB TREAT %d STARTING, Result: %s, %1.2lf QAred, $ %1.0lf;\n",
+		tracer->printTrace(1, "**%d %s TB TREAT %d STARTING, Result: %s, %1.2lf QAred, $ %1.0lf;\n",
 			patient->generalState.monthNum,
+			patient->tbState.hasTBPosDiagnosis ? "REGULAR":"EMPIRIC",
 			patient->tbState.currTreatmentNum,
 			patient->tbState.treatmentSuccess?"Success":"Failure",
 			patient->generalState.QOLValue,
@@ -3976,24 +4066,26 @@ void StateUpdater::startNextTBTreatment() {
 	SimContext::TB_STRAIN obsvStrain = SimContext::TB_STRAIN_DS;
 	if (patient->tbState.hasObservedTBResistanceStrain)
 		obsvStrain = patient->tbState.currObservedTBResistanceStrain;
-	runStats->tbStats.numStartOnTreatment[obsvStrain][treatNum]++;
+	runStats->tbStats.numStartOnTreatment[obsvStrain][patient->tbState.currTreatmentNum]++;
 } /* end startNextTBTreatment */
 
-/** \brief stopCurrTBTreatment updates the patient state and statistics to stop the current TB treatment
+/** \brief stopCurrTBTreatment updates the patient state and statistics to stop the current TB treatment (empiric or regular)
  *
- * \param isFinished a boolean that is false if they stopped treatment early
- * \param isCured a boolean that is true if the patient was cured while on treatment (i.e., transitioned to Uninfected or Previously Treated at the time they stopped)
+ * \param isFinished a boolean defaulting to false indicating whether they finished the full required duration
+ * \param isCured a boolean defaulting to false that is true if the patient was cured while on treatment (i.e., transitioned to Uninfected or Previously Treated at the time they stopped)
  **/
 void StateUpdater::stopCurrTBTreatment(bool isFinished, bool isCured) {
 	// Output tracing if enabled
 	if (patient->generalState.tracingEnabled) {
-		tracer->printTrace(1, "**%d TB TREAT %d STOPPING;\n",
+		tracer->printTrace(1, "**%d STOPPING %s TB TREAT %d;\n",
 			patient->generalState.monthNum,
+			patient->tbState.hasTBPosDiagnosis ? "REGULAR":"EMPIRIC",
 			patient->tbState.currTreatmentNum);
 	}
 
 	// Update patient state for stopping TB treatment
 	patient->tbState.isOnTreatment = false;
+	patient->tbState.isOnEmpiricTreatment = false;
 	if(!patient->tbState.hasStoppedTreatmentOrEmpiric){
 		patient->tbState.monthOfInitialTreatmentStop = patient->generalState.monthNum;
 	}
@@ -4013,7 +4105,7 @@ void StateUpdater::stopCurrTBTreatment(bool isFinished, bool isCured) {
 		}	
 	}
 	// Only those who stop due to LTFU are counted as "dropping out"
-	else if (patient->tbState.hasIncompleteTreatment){
+	else if (patient->tbState.careState == SimContext::TB_CARE_LTFU){
 		runStats->tbStats.numDropoutTreatment[obsvStrain][treatNum]++;
 
 		RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
@@ -4023,163 +4115,64 @@ void StateUpdater::stopCurrTBTreatment(bool isFinished, bool isCured) {
 	}
 } /* end stopCurrTBTreatment */
 
-
-/** \brief startEmpiricTBTreatment updates the patient state and statistics to start the empiric TB treatment
- *
- * \param treatNum a int indicating the next treatment line the patient should go on
- * \param previousDuration an int indicating how much of the treatment they have already completed (only applied if moving from a higher resist treat to lower)
- **/
-void StateUpdater::startEmpiricTBTreatment(int treatNum, int previousDuration) {
-	// Update patient state for starting a new TB treatment line
-	patient->tbState.isOnEmpiricTreatment = true;
-	if (patient->tbState.everOnTreatmentOrEmpiric)
-		patient->tbState.everHadNonInitialTreatmentOrEmpiric = true;
-	patient->tbState.everOnTreatmentOrEmpiric = true;
-	patient->tbState.currEmpiricTreatmentNum = treatNum;
-	patient->tbState.monthOfEmpiricTreatmentStart = patient->generalState.monthNum;
-	patient->tbState.previousEmpiricTreatmentDuration = previousDuration;
-	patient->tbState.mostRecentTreatNum = patient->tbState.currEmpiricTreatmentNum;
-
-	double cost = simContext->getTBInputs()->TBTreatments[patient->tbState.currEmpiricTreatmentNum].costInitial;
-	incrementCostsTBTreatment(cost, patient->tbState.currEmpiricTreatmentNum);
-
-	//Unschedule any prophs and stop current prophs
-	if (patient->tbState.isScheduledForProph)
-		unscheduleNextTBProph();
-	if (patient->tbState.isOnProph){
-		stopCurrTBProph();
-		//Reset next proph line
-		/** Identify the first available TB proph line */
-		bool hasNext = false;
-		int prophIndex = SimContext::NOT_APPL;
-		int prophNum =  SimContext::NOT_APPL;
-		for (int i = 0; i < SimContext::TB_NUM_PROPHS; i++) {
-			if (simContext->getTBInputs()->prophOrder[i]!= SimContext::NOT_APPL) {
-				if(patient->tbState.numProphStarts[i] < simContext->getTBInputs()->maxRestarts[i]+1){
-					hasNext = true;
-					prophIndex = i;
-					prophNum = simContext->getTBInputs()->prophOrder[i];
-					break;
-				}
-			}
-		}
-		setNextTBProph(hasNext, prophIndex, prophNum);
-	}
-
-	// Roll for and update the destined outcome of the treatment
-	SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
-
-	double probSuccess = 1.0;
-	if (patient->tbState.currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_PULM
-			|| patient->tbState.currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_EXTRAPULM){
-		SimContext::TB_STRAIN tbStrain = patient->tbState.currTrueTBResistanceStrain;
-		if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG)
-			probSuccess = tbTreat.probSuccessHIVNeg[tbStrain];
-		else
-			probSuccess = tbTreat.probSuccessHIVPos[tbStrain][patient->diseaseState.currTrueCD4Strata];
-	}
-	double randNum = CepacUtil::getRandomDouble(60240, patient);
-	if (randNum < probSuccess)
-		patient->tbState.empiricTreatmentSuccess = true;
-	else
-		patient->tbState.empiricTreatmentSuccess = false;
-
-	if (!patient->tbState.empiricTreatmentSuccess){
-		if(!patient->tbState.everHadNonInitialTreatmentOrEmpiric)
-			setTBUnfavorableOutcome(SimContext::TB_UNFAVORABLE_FAILURE);
-	}		
-
-	if (patient->generalState.tracingEnabled) {
-		tracer->printTrace(1, "**%d TB EMPIRIC TREAT %d STARTING, Result: %s, %1.2lf QAred, $ %1.0lf;\n",
-			patient->generalState.monthNum,
-			patient->tbState.currEmpiricTreatmentNum,
-			patient->tbState.empiricTreatmentSuccess?"Success":"Failure",
-			patient->generalState.QOLValue,
-			patient->generalState.costsDiscounted);
-	}
-} /* end startEmpiricTBTreatment */
-
-/** \brief stopEmpiricTBTreatment updates the patient state and statistics to stop empiric TB treatment
- * \param isFinished a bool defaulting to false indicating whether they have completed the full duration on empiric TB treatment 
- * \param isCured a bool defaulting to false indicating whether they made a transition to Uninfected or Previously Treated upon stopping empiric treatment 
- *
- **/
-void StateUpdater::stopEmpiricTBTreatment(bool isFinished, bool isCured) {
-	if (patient->generalState.tracingEnabled) {
-		tracer->printTrace(1, "**%d TB EMPIRIC STOPPING, treatnum: %d;\n",
-			patient->generalState.monthNum,
-			patient->tbState.currEmpiricTreatmentNum);
-	}
-
-	patient->tbState.isOnEmpiricTreatment = false;
-	if(!patient->tbState.hasStoppedTreatmentOrEmpiric){
-		patient->tbState.monthOfInitialTreatmentStop = patient->generalState.monthNum;
-	}	
-	patient->tbState.hasStoppedTreatmentOrEmpiric = true;
-	patient->tbState.monthOfTreatmentOrEmpiricStop = patient->generalState.monthNum;
-	if(isFinished){
-		patient->tbState.everCompletedTreatmentOrEmpiric = true;
-		if(isCured){
-			runStats->tbStats.numCuredAtTreatmentFinish[patient->tbState.currTrueTBResistanceStrain][patient->tbState.currEmpiricTreatmentNum]++;
-		}
-	}
-} /* end stopEmpiricTBTreatment */
-
-/** \brief transitionEmpiricToRealTreatment handles the change when patient links to TB care if they are on empiric TB treatment
+/** \brief setEarlyObservedFailure increments overall outputs when TB treatment failure is observed early
+ * \param treatNum an Int for the TB treatment line the failure was observed on
+ * 
+**/
+void StateUpdater::setEarlyObservedFailure(int treatNum){
+	runStats->tbStats.numEarlyObservedFailures[treatNum]++;
+}
+/** \brief transitionEmpiricToRealTreatment updates treatment state when patient gets a positive final diagnosis while on Empiric TB treatment
  *
  **/
 void StateUpdater::transitionEmpiricToRealTreatment(){
-	if (!patient->tbState.isOnEmpiricTreatment)
-		return;
-
 	patient->tbState.isOnTreatment = true;
-	patient->tbState.currTreatmentNum = patient->tbState.currEmpiricTreatmentNum;
-	patient->tbState.monthOfTreatmentStart = patient->tbState.monthOfEmpiricTreatmentStart;
-	patient->tbState.isScheduledForTreatment = false;
+	//No need to change treatment number, outcome, or month of treatment start since it's just the treatment type that is changing, not the treatment line itself
+	patient->tbState.hasNextTreatmentAvailable = false;
 	patient->tbState.isOnEmpiricTreatment = false;
 	patient->tbState.numRepeatCurrTreatment = 0;
 	patient->tbState.nextTreatmentIsRepeat = false;
 	patient->tbState.previousTreatmentDuration = 0;
 	patient->tbState.setResultForScheduledTreatment = false;
 	patient->tbState.scheduledTreatmentSuccess = false;
-
-	// update the destined outcome of the treatment
-	int treatNum = patient->tbState.currTreatmentNum;
-	SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
-	patient->tbState.treatmentSuccess =patient->tbState.empiricTreatmentSuccess;
+	if(patient->generalState.tracingEnabled){
+		tracer->printTrace(1, "**%d Transitioning from Empiric to Regular TB Treatment on Regimen %d;\n", patient->generalState.monthNum, patient->tbState.currTreatmentNum);
+	}
+	//If they are HIV LTFU from an integrated TB/HIV clinic, check whether they should automatically be returned to care 
+	if(patient->monitoringState.careState == SimContext::HIV_CARE_LTFU && simContext->getTBInputs()->isIntegrated && simContext->getTBInputs()->RTCForHIVUponLinkageIntegrated){
+		setCurrLTFUState(SimContext::LTFU_STATE_RETURNED);
+		// Output tracing if enabled
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d PATIENT RETURNED TO CARE;\n", patient->generalState.monthNum);
+		}
+	}
 } /* end transitionEmpiricToRealTreatment */
 
 
-/** \brief scheduleNextTBTreatment updates the patients next scheduled TB treatment after events such as TB RTC and returning DST results 
+/** \brief setNextTBTreatment sets up the patient's next TB treatment; includes details such as regimen repeats and transferring durations after returning DST results
  *
  * \param treatNum a int indicating the next treatment line the patient should go on
- * \param monthStart an integer indicating which month the next treatment should start
- * \param isRepeat a bool indicating whether the patient is repeating this treatment line
- * \param previousDuration an int indicating how many months the patient has been on this treatment line, used when they resume incomplete regimens
- * \param hasResult a bool indicating whether the success of the treatment is predetermined (resuming regimen) or the patient will roll for the result at treatment start
+ * \param isRepeat a bool defaulting to false indicating whether the patient is repeating this treatment line
+ * \param previousDuration an int defaulting to 0 indicating how many months the patient has been on this treatment line, used when they resume incomplete regimens
+ * \param hasResult a bool defaulting to false indicating whether the success of the treatment is predetermined (resuming regimen) or the patient will roll for the result at treatment start
  **/
-void StateUpdater::scheduleNextTBTreatment(int treatNum, int monthStart, bool isRepeat, int previousDuration, bool hasResult) {
-	patient->tbState.isScheduledForTreatment = true;
+void StateUpdater::setNextTBTreatment(int treatNum, bool isRepeat, int previousDuration, bool hasResult) {
+	assert(!patient->tbState.isOnEmpiricTreatment);
+
+	patient->tbState.hasNextTreatmentAvailable = true;
 	patient->tbState.nextTreatmentNum = treatNum;
-	patient->tbState.monthOfTreatmentStart = monthStart;
 	patient->tbState.nextTreatmentIsRepeat = isRepeat;
 	patient->tbState.previousTreatmentDuration = previousDuration;
 	patient->tbState.setResultForScheduledTreatment = hasResult;
 
 	if (patient->generalState.tracingEnabled) {
-		tracer->printTrace(1, "**%d TB TREAT %d SCHEDULED, month start:%d, previous duration: %d;\n",
+		tracer->printTrace(1, "**%d TB TREAT %d SCHEDULED, previous duration: %d, type: %s;\n",
 			patient->generalState.monthNum,
 			treatNum,
-			monthStart,
-			previousDuration);
+			previousDuration, 
+			patient->tbState.hasTBPosDiagnosis? "Regular":"Empiric");
 	}
-} /* end scheduleNextTBTreatment */
-
-/** \brief unscheduleNextTBTreatment removes the next scheduled start of TB treatment */
-void StateUpdater::unscheduleNextTBTreatment() {
-	patient->tbState.isScheduledForTreatment = false;
-} /* end unscheduleNextTBTreatment */
-
+} /* end setNextTBTreatment */
 
 /** \brief increaseTBDrugResistance updates that patient state and stats for an increase in TB drug resistance
  *
@@ -4196,12 +4189,11 @@ void StateUpdater::increaseTBDrugResistance(bool fromTreatment) {
 			if (fromTreatment){
 				int treatNum;
 
-				if (patient->tbState.isOnTreatment)
+				if (patient->tbState.isOnTreatment || patient->tbState.isOnEmpiricTreatment)
 					treatNum = patient->tbState.currTreatmentNum;
-				else if (patient->tbState.isOnEmpiricTreatment)
-					treatNum = patient->tbState.currEmpiricTreatmentNum;
-				else if (patient->tbState.hasIncompleteTreatment)
-					treatNum = patient->tbState.incompleteTreatmentLine;
+				// If they are not on treatment, this is from an incomplete treatment due to LTFU
+				else 
+					treatNum = patient->tbState.treatmentLineBeforeLTFU;
 
 				runStats->tbStats.numIncreaseResistanceAtTreatmentStop[tbStrain][treatNum]++;
 			}
@@ -4218,27 +4210,34 @@ void StateUpdater::increaseTBDrugResistance(bool fromTreatment) {
 /** \brief setTBTreatmentToxicity records the TB treatment toxicity
  *
  * \param isMajor a boolean that is true if this is a major toxicity
- *
+ * \param treatNum the current line number
+ * \param nextLine the next line after major toxicity for the current line. Defaults to SimContext::NOT_APPL and is only valid if isMajor is true
+ * 
  * Statistics related to TB treatment toxicity are updated here
  **/
-void StateUpdater::setTBTreatmentToxicity(bool isMajor, int treatNum) {
+void StateUpdater::setTBTreatmentToxicity(bool isMajor, int treatNum, int nextLine) {
 	// Update the statistics for the toxicity occurrence
 	if (isMajor){
-		setHadTBTreatmentMajorTox(true);
+		patient->tbState.hasMajorTBTreatTox = true;
+		if(patient->tbState.isOnEmpiricTreatment){
+			patient->tbState.mayReceiveEmpiric = false;
+		}
+		else if(patient->tbState.mayReceiveEmpiric){
+			for(int i = 0; i < SimContext::TB_NUM_STRAINS; i++){
+				if(treatNum == simContext->getTBInputs()->empiricTreatmentNum[i]){
+					patient->tbState.mayReceiveEmpiric = false;
+					break;
+				}
+			}
+		}
+		if(nextLine != SimContext::NOT_APPL){
+			patient->tbState.isTreatmentEligible[treatNum] = false;
+		}
 		runStats->tbStats.numTreatmentMajorToxicity[treatNum]++;
 	}
 	else
 		runStats->tbStats.numTreatmentMinorToxicity[treatNum]++;
 } /* end setTBTreatmentToxicity */
-
-/** \brief setHadTBTreatmentMajorTox  records whether the patient ever had major tox while on empiric or non-empiric TB treatment
- *
- **/
-
-void StateUpdater::setHadTBTreatmentMajorTox(bool hadMajor){
-	patient->tbState.hadTreatmentMajorTox = hadMajor;
-} /* end setHadTBTreatmentMajorTox */
-
 
 /** \brief setTBLTFU handles the patient being LTFU to TB care
  *
@@ -4247,49 +4246,52 @@ void StateUpdater::setTBLTFU() {
 	patient->tbState.careState = SimContext::TB_CARE_LTFU;
 	patient->tbState.monthOfLTFU = patient->generalState.monthNum;
 	patient->tbState.willTreatmentDefault = false;
-	//Now that there is no longer an input for lag to treatment start, people should not be scheduled for TB treatment when they go TB LTFU 
-	assert(!patient->tbState.isScheduledForTreatment);
-	//Stop the current treatment regimen if any
-	if (patient->tbState.isOnTreatment){
-		SimContext::TB_STATE tbState = patient->tbState.currTrueTBDiseaseState;
-		int currTreatNum = patient->tbState.currTreatmentNum;
-		SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[currTreatNum];
-		int timeOnTreatment = patient->generalState.monthNum - patient->tbState.monthOfTreatmentStart + patient->tbState.previousTreatmentDuration;
+	//Now that there is no longer an input for lag to treatment start, people should not be scheduled for TB treatment or off treatment when they go TB LTFU 
+	assert(!patient->tbState.hasNextTreatmentAvailable && (patient->tbState.isOnTreatment || patient->tbState.isOnEmpiricTreatment));
+	// reset TB tests so that the results will not hang around and get returned upon RTC (potentially years later)
+	resetTBTesting();
+	//Stop the current treatment regimen
+	SimContext::TB_STATE tbState = patient->tbState.currTrueTBDiseaseState;
+	int currTreatNum = patient->tbState.currTreatmentNum;
+	SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[currTreatNum];
+	int timeOnTreatment = getTimeOnTBTreat();
 
-		if (!patient->tbState.everHadNonInitialTreatmentOrEmpiric)
-			setTBUnfavorableOutcome(SimContext::TB_UNFAVORABLE_LTFU);
+	if (!patient->tbState.everHadNonInitialTreatmentOrEmpiric)
+		setTBUnfavorableOutcome(SimContext::TB_UNFAVORABLE_LTFU);
 
-		patient->tbState.hasIncompleteTreatment = true;
-		patient->tbState.incompleteTreatmentLine = currTreatNum;
-		patient->tbState.previousTreatmentDuration = timeOnTreatment;
-		patient->tbState.scheduledTreatmentSuccess = patient->tbState.treatmentSuccess;
-		//Roll for Treatment Default based on how long they have been on the regimen
-		if( tbState == SimContext::TB_STATE_ACTIVE_EXTRAPULM || tbState == SimContext::TB_STATE_ACTIVE_PULM){
-			//Long-term effects of stopping treatment early such as higher mortality and Treatment Default / drug resistance set in after people are LTFU for a user-defined number of months
-			patient->tbState.monthOfMortEfficacyStop = patient->generalState.monthNum + simContext->getTBInputs()->monthsToLongTermEffectsLTFU;
-			if (patient->tbState.treatmentSuccess){
-				double propOfTreat = timeOnTreatment/(float) tbTreat.totalDuration;
-				double randNum = CepacUtil::getRandomDouble(60240, patient);
-				if (randNum < propOfTreat){
-					patient->tbState.willTreatmentDefault = true;
+	//Clear any tox flags added earlier this month on regular treatment so they won't switch lines immediately upon RTC resume/restart.
+	//On Empiric treatment, people who go LTFU in the month of major tox may resume/restart upon RTC but may not re-initiate Empiric again after they unlink from TB care.
+	patient->tbState.isTreatmentEligible[currTreatNum] = true;
+	patient->tbState.treatmentLineBeforeLTFU = currTreatNum;
+	patient->tbState.previousTreatmentDuration = timeOnTreatment;
+	patient->tbState.scheduledTreatmentSuccess = patient->tbState.treatmentSuccess;
+	//Roll for Treatment Default based on how long they have been on the regimen
+	if( tbState == SimContext::TB_STATE_ACTIVE_EXTRAPULM || tbState == SimContext::TB_STATE_ACTIVE_PULM){
+		// If they have Active TB, mortality multipliers will be applied until they reach the time horizon for efficacy of incomplete treatment
+		setMortMultEffHorizon(patient->generalState.monthNum + simContext->getTBInputs()->unfinishedTreatEffHorizon);
+		// If they had successful treatment, roll for eligibility to transition to Treatment Default if they stay LTFU for long enough and for increase in resistance at that time
+		if (patient->tbState.treatmentSuccess){
+			double propOfTreat = timeOnTreatment/(float) tbTreat.totalDuration;
+			double randNum = CepacUtil::getRandomDouble(60240, patient);
+			if (randNum < propOfTreat){
+				patient->tbState.willTreatmentDefault = true;
 
-					//Roll for increased resistance after default
-					SimContext::TB_STRAIN trueStrain = patient->tbState.currTrueTBResistanceStrain;
-					double randNum = CepacUtil::getRandomDouble(60210, patient);
-					if ((randNum < simContext->getTBInputs()->TBTreatmentProbResistAfterDefault[currTreatNum]) &&
-						(trueStrain < SimContext::TB_STRAIN_XDR)) {
+				//Roll for increased resistance after default
+				SimContext::TB_STRAIN trueStrain = patient->tbState.currTrueTBResistanceStrain;
+				double randNum = CepacUtil::getRandomDouble(60210, patient);
+				if ((randNum < simContext->getTBInputs()->TBTreatmentProbResistAfterDefault[currTreatNum]) &&
+					(trueStrain < SimContext::TB_STRAIN_XDR)) {
 						patient->tbState.willIncreaseResistanceUponDefault=true;
-					}
-					else
-						patient->tbState.willIncreaseResistanceUponDefault=false;
-
+				}
+				else{
+					patient->tbState.willIncreaseResistanceUponDefault=false;
 				}
 			}
 		}
-		//Stop the current treatment
-		stopCurrTBTreatment(false, false);
 	}
-
+	//Stop the current treatment
+	stopCurrTBTreatment();
+	
 	if (patient->generalState.tracingEnabled) {
 		tracer->printTrace(1, "**%d TB LTFU, TB State: %s;\n",
 			patient->generalState.monthNum,
@@ -4298,32 +4300,30 @@ void StateUpdater::setTBLTFU() {
 
 } /* end setTBLTFU */
 
-/** \brief checkForTreatmentDefault handles the transition from active state to treatment default
+/** \brief checkForTBTreatmentDefault handles the transition from active state to treatment default
  *
  **/
-void StateUpdater::checkForTreatmentDefault(){
+void StateUpdater::checkForTBTreatmentDefault(){
 	SimContext::TB_STATE tbState = patient->tbState.currTrueTBDiseaseState;
 	//Patient must still be in active state (no self-cure) and be ltfu
 	if (patient->tbState.careState == SimContext::TB_CARE_LTFU &&
 			(tbState == SimContext::TB_STATE_ACTIVE_EXTRAPULM || tbState == SimContext::TB_STATE_ACTIVE_PULM)){
-		if (patient->tbState.willTreatmentDefault && (patient->generalState.monthNum == patient->tbState.monthOfLTFU + simContext->getTBInputs()->monthsToLongTermEffectsLTFU)){
+		if (patient->tbState.willTreatmentDefault && (patient->generalState.monthNum == patient->tbState.monthOfLTFU + simContext->getTBInputs()->unfinishedTreatEffHorizon)){
 			setTBDiseaseState(SimContext::TB_STATE_TREAT_DEFAULT, false, SimContext::TB_INFECT_INITIAL, tbState);
 
-			if (patient->tbState.hasIncompleteTreatment){
-				int treatNum = patient->tbState.incompleteTreatmentLine;
-				SimContext::TB_STRAIN obsvStrain = SimContext::TB_STRAIN_DS;
-				if (patient->tbState.hasObservedTBResistanceStrain)
-					obsvStrain = patient->tbState.currObservedTBResistanceStrain;
-				runStats->tbStats.numTransitionsToTBTreatmentDefault[obsvStrain][treatNum]++;
+			int treatNum = patient->tbState.treatmentLineBeforeLTFU;
+			SimContext::TB_STRAIN obsvStrain = SimContext::TB_STRAIN_DS;
+			if (patient->tbState.hasObservedTBResistanceStrain)
+				obsvStrain = patient->tbState.currObservedTBResistanceStrain;
+			runStats->tbStats.numTransitionsToTBTreatmentDefault[obsvStrain][treatNum]++;
 			
-				RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
-				if (currTime) {
-					currTime->numDefaultTBTreatment[treatNum]++;
-					if(tbState == SimContext::TB_STATE_ACTIVE_PULM)
-						currTime->numDefaultTBTreatmentPulm[treatNum]++;
-					if(tbState == SimContext::TB_STATE_ACTIVE_EXTRAPULM)
-						currTime->numDefaultTBTreatmentExtraPulm[treatNum]++;
-				}
+			RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+			if (currTime) {
+				currTime->numDefaultTBTreatment[treatNum]++;
+				if(tbState == SimContext::TB_STATE_ACTIVE_PULM)
+					currTime->numDefaultTBTreatmentPulm[treatNum]++;
+				if(tbState == SimContext::TB_STATE_ACTIVE_EXTRAPULM)
+					currTime->numDefaultTBTreatmentExtraPulm[treatNum]++;
 			}
 
 			if (patient->generalState.tracingEnabled) {
@@ -4332,7 +4332,6 @@ void StateUpdater::checkForTreatmentDefault(){
 			}
 
 			//Roll for increased resistance after default
-
 			if (patient->tbState.willIncreaseResistanceUponDefault){
 				increaseTBDrugResistance(true);
 				SimContext::TB_STRAIN newTBStrain = patient->tbState.currTrueTBResistanceStrain;
@@ -4341,10 +4340,9 @@ void StateUpdater::checkForTreatmentDefault(){
 						patient->generalState.monthNum, SimContext::TB_STRAIN_STRS[newTBStrain]);
 				}
 			}
-
 		}
 	}
-} /* end checkForTreatmentDefault */
+} /* end checkForTBTreatmentDefault */
 
 
 /** \brief setTBRTC handles the patient returning to TB care
@@ -4353,13 +4351,11 @@ void StateUpdater::checkForTreatmentDefault(){
  **/
 void StateUpdater::setTBRTC(bool maxMonthsExceded) {
 	patient->tbState.careState = SimContext::TB_CARE_IN_CARE;
-	bool hasIncompleteTreatment = patient->tbState.hasIncompleteTreatment;
-	patient->tbState.hasIncompleteTreatment = false;
 	SimContext::TB_STATE tbState = patient->tbState.currTrueTBDiseaseState;
 
 	//Those who have exceded max months LTFU or those not in the active state or default state will exit from care upon returning
 	if( maxMonthsExceded || !(tbState == SimContext::TB_STATE_ACTIVE_EXTRAPULM || tbState == SimContext::TB_STATE_ACTIVE_PULM || tbState == SimContext::TB_STATE_TREAT_DEFAULT)){
-		patient->tbState.careState = SimContext::TB_CARE_UNLINKED;
+		setTBCareState(SimContext::TB_CARE_UNLINKED);
 		if (patient->generalState.tracingEnabled) {
 			tracer->printTrace(1, "**%d TB RTC UNLINKED;\n",
 				patient->generalState.monthNum);
@@ -4367,13 +4363,13 @@ void StateUpdater::setTBRTC(bool maxMonthsExceded) {
 		return;
 	}
 
-	//Roll for what to do upon return (only active state and default state)
+	//Roll for what to do upon return (only active state and default state) - lines will be resumed/restarted in the TB treatment updates if applicable
 	int timeCat = getTimeCatTBRTC(patient->generalState.monthNum-patient->tbState.monthOfLTFU);
 	double randNum = CepacUtil::getRandomDouble(140020, patient);
 	if(randNum < simContext->getTBInputs()->rtcProbRestart[timeCat]) {
 		//Restart previous line
-		if (hasIncompleteTreatment)
-			scheduleNextTBTreatment(patient->tbState.incompleteTreatmentLine, patient->generalState.monthNum);
+		setNextTBTreatment(patient->tbState.treatmentLineBeforeLTFU);
+
 		if (patient->generalState.tracingEnabled) {
 			tracer->printTrace(1, "**%d TB RTC RESTART PREVIOUS;\n",
 				patient->generalState.monthNum);
@@ -4383,41 +4379,21 @@ void StateUpdater::setTBRTC(bool maxMonthsExceded) {
 	randNum -= simContext->getTBInputs()->rtcProbRestart[timeCat];
 	if (randNum < simContext->getTBInputs()->rtcProbResume[timeCat]){
 		//Resume previous line
-		if (hasIncompleteTreatment){
-			scheduleNextTBTreatment(patient->tbState.incompleteTreatmentLine, patient->generalState.monthNum, false, patient->tbState.previousTreatmentDuration, true);
-		}
+		setNextTBTreatment(patient->tbState.treatmentLineBeforeLTFU, false, patient->tbState.previousTreatmentDuration, true);
+
 		if (patient->generalState.tracingEnabled) {
 			tracer->printTrace(1, "**%d TB RTC RESUME PREVIOUS;\n",
 				patient->generalState.monthNum);
 		}
 		return;
 	}
-	randNum -= simContext->getTBInputs()->rtcProbResume[timeCat];
-
-	if (randNum < simContext->getTBInputs()->rtcProbRetest[timeCat]){
-		//Redo all tests
-		patient->tbState.careState = SimContext::TB_CARE_UNLINKED;
-		if (patient->generalState.tracingEnabled) {
-			tracer->printTrace(1, "**%d TB RTC RETEST;\n",
-				patient->generalState.monthNum);
-		}
-		return;
+	//Redo all tests if none of the other options have been used
+	setTBCareState(SimContext::TB_CARE_UNLINKED);
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d TB RTC RETEST;\n",
+		patient->generalState.monthNum);
 	}
-	randNum -= simContext->getTBInputs()->rtcProbRetest[timeCat];
-
-	if (randNum < simContext->getTBInputs()->rtcProbNext[timeCat]){
-		//Move onto next line
-		if (hasIncompleteTreatment){
-			SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[patient->tbState.incompleteTreatmentLine];
-			if (tbTreat.nextTreatNumNormalFail != SimContext::NOT_APPL)
-				scheduleNextTBTreatment(tbTreat.nextTreatNumNormalFail, patient->generalState.monthNum);
-		}
-		if (patient->generalState.tracingEnabled) {
-			tracer->printTrace(1, "**%d TB RTC NEXT LINE;\n",
-				patient->generalState.monthNum);
-		}
-		return;
-	}
+	return;
 } /* end setTBRTC */
 
 
@@ -4437,6 +4413,48 @@ int StateUpdater::getTimeCatTBRTC(int timeSinceLost) {
 	return 4;
 } /* end getTimeCatTBRTC */
 
+/** \brief getTimeOnTBTreat calculates time spent on the current round of TB treatment, including durations carried over from previous regimen */
+int StateUpdater::getTimeOnTBTreat(){
+	int timeOnTreat = patient->generalState.monthNum - patient->tbState.monthOfTreatmentStart + patient->tbState.previousTreatmentDuration;
+	return timeOnTreat;
+} /* end getTimeOnTBTreat */
+
+/** \brief getTBTreatmentLine draws for an initial TB treatment line based on observed strain and treatment history. Returns -1 if no treatment available due to maj tox hist
+ *  \param obsvStrain a SimContext::TB_STRAIN indicating which treatment distribution to draw from
+ *  \param treatHist true if the patient has ever been on Empiric or non-Empiric treatment
+ * 
+ * calls StateUpdater::getAlternateTBTxLine if they are ineligible for the intial line
+*/
+int StateUpdater::getTBTreatmentLine(SimContext::TB_STRAIN obsvStrain, bool treatHist){
+	int lineNum = SimContext::TB_NUM_TREATMENTS - 1;
+	double randNum = CepacUtil::getRandomDouble(60195, patient);
+	for (int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++) {
+		if (randNum < simContext->getTBInputs()->TBTreatmentProbInitialLine[treatHist][obsvStrain][i]) {
+			lineNum = i;
+			break;
+		}
+		randNum -= simContext->getTBInputs()->TBTreatmentProbInitialLine[treatHist][obsvStrain][i];
+	}
+	// Take into account any eligibility restrictions related to major toxicity history before determining the current best line option
+	if(!patient->tbState.isTreatmentEligible[lineNum]){
+		lineNum = getAlternateTBTxLine(lineNum, SimContext::NOT_APPL);
+	}
+	return lineNum;
+} /* end getTBTreatmentLine */
+
+/** \brief getAlternateTBTxLine checks for an alternate non-Empiric treatment option for someone who is ineligible for a line due to major tox. Returns -1 if no alternatives are available 
+ *  \param treatNum the line number for which we are trying to find an alternative option
+ *  \param currTreatNum the line number the patient is currently on (or -1 if not on treatment)
+*/
+int StateUpdater::getAlternateTBTxLine(int treatNum, int currTreatNum){
+	int nextLineAfterTox = simContext->getTBInputs()->TBTreatments[treatNum].nextTreatNumAfterTox;		
+	// This treatNum must have a valid next line after toxicity because otherwise they would be eligible for it; check eligibilty for that next line now as an alternate option
+	if(patient->tbState.isTreatmentEligible[nextLineAfterTox] && nextLineAfterTox != currTreatNum){
+		return nextLineAfterTox;
+	}
+	// No further options if not eligible for the alternate line; we only check one level down the toxicity switching chain
+	return SimContext::NOT_APPL;
+}
 
 /** \brief setTBSelfCure handles TB self-cure
  * 	\param isSelfCured a bool indicating whether the patient transitioned into their current TB state via self-cure
@@ -4458,19 +4476,15 @@ void StateUpdater::setTBSelfCure(bool isSelfCured){
 	if (patient->generalState.tracingEnabled) {
 		tracer->printTrace(1, "**%d TB SELF CURE;\n", patient->generalState.monthNum);
 	}
+	
+	//Reset TB Testing, including clearing pending DST
+	resetTBTesting();
+	//Remove observed strain
+	setObservedTBResistanceStrain(false);
 
-	//Reset Tb Testing
-	resetTBTesting(true, true);
-
-	//Stop empiric therapy if any
-	if (patient->tbState.isOnEmpiricTreatment)
-		stopEmpiricTBTreatment(true, true);
-	//stop tb treatment if any
-	if (patient->tbState.isOnTreatment)
+	//Stop empiric or regular treatment if any
+	if (patient->tbState.isOnEmpiricTreatment || patient->tbState.isOnTreatment)
 		stopCurrTBTreatment(true, true);
-	//Unschedule TB treatment if scheduled (for instance, if they just returned to care at a non-integrated clinic last month)
-	if (patient->tbState.isScheduledForTreatment)
-		unscheduleNextTBTreatment();
 	//Unschedule any prophs and stop current prophs
 	if (patient->tbState.isScheduledForProph)
 		unscheduleNextTBProph();
@@ -4501,7 +4515,1104 @@ void StateUpdater::setTBInitPolicyIntervalEligible(bool isEligible){
 	patient->tbState.isEligibleTBInitPolicyInterval = isEligible;
 } /* end setTBInitPolicyIntervalEligible */
 
+/** \brief setChronicOIDiseaseState updates the Chronic OI state
+ * \param newChronicOIState a SimContext::CHRONIC_OI_STATE marking the new Chronic OI state; if this is one of the two previously treated, or Chronic OI treat default, the Chronic OI observed history flag is updated because, those states imply either previousd drug treatment or self-cure; there is a small element of "automatic" observation due to the restricted eligibility for making those transitions
+ * \param isInfection is a bool that is true if this is a new infection
+ * \param infectType a SimContext::CHRONIC_OI_INFECT infection type - initial, prevalent, reinfection, progression, or relapse. "Initial" is used both with initial infections that occur after model start and with state transitions after model start where isInfection is false
+ * \param prevChronicOIState a SimContext::CHRONIC_OI_STATE marking the previous Chronic OI state
+ * The month number of the change in state is also updated
+ **/
+void StateUpdater::setChronicOIDiseaseState(SimContext::CHRONIC_OI_STATE newChronicOIState, bool isInfection,  SimContext::CHRONIC_OI_INFECT infectType, SimContext::CHRONIC_OI_STATE prevChronicOIState) {
+	patient->chronicOIState.currTrueChronicOIState = newChronicOIState;
 
+	patient->chronicOIState.monthOfChronicOIStateChange = patient->generalState.monthNum;
+	if(newChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+		runStats->chronicOIStats.numActiveCases++;
+	}
+
+	if(prevChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+		patient->chronicOIState.monthOfActiveCure = patient->generalState.monthNum;
+	}
+	else{
+		patient->chronicOIState.monthOfActiveCure = SimContext::NOT_APPL;
+	}
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+
+	//Patients cannot enter either of the two Prev Treated or Treat Default states without a history of diagnosis and treatment for Chronic OI, except for self cure
+	if(newChronicOIState >= SimContext::CHRONIC_OI_STATE_PREV_TREATED_LATENT){
+		if(infectType == SimContext::CHRONIC_OI_INFECT_PREVALENT){
+			patient->chronicOIState.hasObservedHistChronicOI = true;
+			patient->chronicOIState.observedHistChronicOIAtEntry = true;
+		}
+		else if(patient->chronicOIState.everOnTreatment){
+			patient->chronicOIState.hasObservedHistChronicOI = true;
+		}
+	}
+
+	if (isInfection){
+		patient->chronicOIState.hasTrueHistoryChronicOI = true; 	
+		// Update patient state for month of most recent infection
+		patient->chronicOIState.monthOfChronicOIInfection = patient->generalState.monthNum;
+		if (infectType != SimContext::CHRONIC_OI_INFECT_PREVALENT){
+			runStats->chronicOIStats.numInfectionsTotal[prevChronicOIState]++;
+			if(currTime){
+				currTime->numChronicOIInfectionsTotal[prevChronicOIState]++;
+			}
+			if(patient->chronicOIState.hasProphResistance || patient->chronicOIState.hasTreatmentResistance ){
+				if(patient->chronicOIState.hasProphResistance){
+					runStats->chronicOIStats.numInfectionsByResistance[prevChronicOIState][SimContext::CHRONIC_OI_RESIST_PROPH]++;
+					if (currTime)
+						currTime->numChronicOIInfectionsByResistance[prevChronicOIState][SimContext::CHRONIC_OI_RESIST_PROPH]++;
+				}
+				if(patient->chronicOIState.hasTreatmentResistance){
+					runStats->chronicOIStats.numInfectionsByResistance[prevChronicOIState][SimContext::CHRONIC_OI_RESIST_TREAT]++;
+					if (currTime)
+						currTime->numChronicOIInfectionsByResistance[prevChronicOIState][SimContext::CHRONIC_OI_RESIST_TREAT]++;
+				}	
+			} 
+			else{
+				runStats->chronicOIStats.numInfectionsByResistance[prevChronicOIState][SimContext::CHRONIC_OI_RESIST_NONE]++;
+				if (currTime)
+					currTime->numChronicOIInfectionsByResistance[prevChronicOIState][SimContext::CHRONIC_OI_RESIST_NONE]++;
+			}
+		}
+		//Update coststats variables
+		for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
+			//Chronic OI Events
+			if (patient->generalState.costSubgroups[i]){
+				costStats->eventStats[SimContext::COST_CD4_ALL][i].numChronicOIInfections++;
+
+				if (patient->monitoringState.hasObservedCD4)
+					costStats->eventStats[patient->monitoringState.currObservedCD4Strata][i].numChronicOIInfections++;
+				else
+					costStats->eventStats[SimContext::COST_CD4_NONE][i].numChronicOIInfections++;
+			}
+		}
+	}
+
+	if (infectType == SimContext::CHRONIC_OI_INFECT_PROGRESSION){
+		runStats->chronicOIStats.numProgressions++;
+		if(patient->chronicOIState.hasProphResistance || patient->chronicOIState.hasTreatmentResistance){
+			runStats->chronicOIStats.numProgressionsWithDrugResistance++;
+		}
+
+		if (currTime){
+			currTime->numChronicOIProgressions++;
+			if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG){
+				currTime->numChronicOIProgressionsHIVNeg++;
+			}
+			else{
+				SimContext::CD4_STRATA cd4Strata = patient->diseaseState.currTrueCD4Strata;
+				currTime->numChronicOIProgressionsHIVPos[cd4Strata]++;
+			}
+		}
+	}
+
+	if (infectType == SimContext::CHRONIC_OI_INFECT_RELAPSE){
+		runStats->chronicOIStats.numRelapsesTotal++;
+		if (currTime)
+			currTime->numChronicOIRelapsesTotal++;
+		if(patient->chronicOIState.hasProphResistance || patient->chronicOIState.hasTreatmentResistance){
+			runStats->chronicOIStats.numRelapsesWithDrugResistance++;
+		}
+		if (newChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+			runStats->chronicOIStats.numRelapses[SimContext::CHRONIC_OI_POS_ACTIVE]++;
+			if (currTime){
+				currTime->numChronicOIRelapsesFromActive[SimContext::CHRONIC_OI_POS_ACTIVE]++;
+			}
+		}				
+		else{
+			runStats->chronicOIStats.numRelapses[SimContext::CHRONIC_OI_POS_LATENT]++;
+			if (currTime){
+				currTime->numChronicOIRelapsesToLatent++;
+				if(prevChronicOIState == SimContext::CHRONIC_OI_STATE_PREV_TREATED_ACTIVE || prevChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE_TREAT_DEFAULT){
+					currTime->numChronicOIRelapsesFromActive[SimContext::CHRONIC_OI_POS_LATENT]++;
+				}
+			}
+		}	
+	}
+} /* end setChronicOIDiseaseState */
+
+/** \brief setChronicOIDiagnosticState updates whether the patient has a current positive diagnosis for the chronic OI and if so, the type of positive diagnosis
+ * 	\param diagnosticState a SimContext::CHRONIC_OI_DIAG_STATE indicating the type of diagnosis (Positive Latent, Positive Active, or None/not positive)
+*/
+void StateUpdater::setChronicOIDiagnosticState(SimContext::CHRONIC_OI_DIAG_STATE diagnosticState){
+	patient->chronicOIState.mostRecentDiagnosticResult = diagnosticState;
+	if(diagnosticState != SimContext::CHRONIC_OI_DIAG_NONE){
+		patient->chronicOIState.everHadPosDiag = true;
+	}
+}
+
+/** \brief setChronicOICureState updates how much treatment the patient has benefited from in their current chronic OI disease state
+ * \param amountCured the extent to which the patient has been cured of the Chronic OI via drugs and/or self-cure
+ *
+ **/
+void StateUpdater::setChronicOICureState(SimContext::CHRONIC_OI_CURE amountCured) {
+	patient->chronicOIState.levelOfCure = amountCured;
+} /* end setChronicOICureState */
+
+/** \brief setChronicOIProphResistance updates whether the patient has resistance to Chronic OI proph 
+*	\param hasResistance a bool indicating whether the patient has resistance to Chronic OI proph
+*/
+void StateUpdater::setChronicOIProphResistance(bool hasResistance){
+	patient->chronicOIState.hasProphResistance = hasResistance;
+}
+
+/** \brief setChronicOITreatmentResistance updates whether the patient has resistance to Chronic OI treatment
+*	\param hasResistance a bool indicating whether the patient has resistance to Chronic OI treatment
+*	\param fromTreatment a bool defaulting to true indicating whether the resistance happened after treatment (rather than via transmission)
+*/
+void StateUpdater::setChronicOITreatmentResistance(bool hasResistance, bool fromTreatment){
+	patient->chronicOIState.hasTreatmentResistance = hasResistance;
+	if (fromTreatment){
+		int treatNum;
+		if (patient->chronicOIState.isOnTreatment)
+			treatNum = patient->chronicOIState.currTreatmentNum;
+		else if (patient->chronicOIState.hasIncompleteTreatment)
+			treatNum = patient->chronicOIState.incompleteTreatmentLine;
+		runStats->chronicOIStats.numResistanceAfterTreatment[treatNum]++;
+	}
+}
+
+/** \brief setChronicOIUnfavorableOutcome sets unfavorable outcome flag for chronic OI
+ * \param outcome a SimContext::CHRONIC_OI_UNFAVORABLE outcome that the patient is being flagged as having
+ *
+ **/
+void StateUpdater::setChronicOIUnfavorableOutcome(SimContext::CHRONIC_OI_UNFAVORABLE outcome){
+	patient->chronicOIState.hasUnfavorableOutcome[outcome] = true;
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d Chronic OI Unfavorable Outcome %s;\n",
+		patient->generalState.monthNum, SimContext::UNFAVORABLE_STRS[outcome]);
+	}
+} /* end setChronicOIUnfavorableOutcome */
+
+/** \brief setChronicOIEarlyFailure updates statistics when chronic OI treatment failure is observed before regimen finish
+ *  
+ **/
+void StateUpdater::setChronicOIEarlyFailure(int treatNum){
+	runStats->chronicOIStats.numObsvEarlyTreatFail[patient->chronicOIState.mostRecentDiagnosticResult][treatNum]++;
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		currTime->numObsvEarlyChronicOITreatFail[treatNum]++;
+		currTime->numObsvEarlyChronicOITreatFailType[patient->chronicOIState.mostRecentDiagnosticResult][treatNum]++;
+	}	
+} /* end setChronicOIEarlyFailure */
+
+
+/** \brief setChronicOISymptoms updates whether the patient has symptoms
+ *  \param hasSymptoms a boolean for whether the patient has symptoms
+ *  \param setStartMonth a boolean defaulting to false for whether the month of symptom start needs to be set (used in cases where symptoms might persist longer than precisely one month)
+ *
+ */
+void StateUpdater::setChronicOISymptoms(bool hasSymptoms, bool setStartMonth){
+	patient->chronicOIState.currChronicOISymptoms = hasSymptoms;
+	if(setStartMonth){
+		patient->chronicOIState.monthOfSymptomStart = patient->generalState.monthNum;
+	}
+} /* end setChronicOISymptoms */
+
+/** \brief setChronicOICareState updates the Chronic OI care state
+ * \param newChronicOICareState a SimContext::CHRONIC_OI_CARE that the patient will be set to
+ **/
+void StateUpdater::setChronicOICareState(SimContext::CHRONIC_OI_CARE newChronicOICareState){
+	patient->chronicOIState.careState = newChronicOICareState;
+}/* end setChronicOICareState */
+
+/** \brief  setChronicOITestResult sets the test result for a Chronic OI test
+ * \param result a SimContext::CHRONIC_OI_TEST_RESULT result of the test
+ * \param testIndex is the index of the test
+ **/
+void StateUpdater::setChronicOITestResult(SimContext::CHRONIC_OI_TEST_RESULT result, int testIndex){
+	patient->chronicOIState.testResults[testIndex] = result;
+}/* end setChronicOITestResult */
+
+/** \brief setInitialChronicOIScreeningState sets the patient's initial Chronic OI diagnostic state. It determines if any tests are available before resetChronicOITesting is called **/
+void StateUpdater::setInitialChronicOIScreeningState(bool testAvailable){
+	patient->chronicOIState.mostRecentDiagnosticResult = SimContext::CHRONIC_OI_DIAG_NONE;
+	patient->chronicOIState.everHadPosDiag = false;
+	patient->chronicOIState.monthOfLastDiagnosticInit = SimContext::NOT_APPL;
+	patient->chronicOIState.chronicOITestAvailable = testAvailable;
+}
+
+/** \brief setMonthOfDiagnosticInit sets the month number of intiaiting diagnostics 
+ **/
+void StateUpdater::setMonthOfDiagnosticInit(){
+	patient->chronicOIState.monthOfLastDiagnosticInit = patient->generalState.monthNum;
+}/* end setMonthOfDiagnosticInit */
+
+/** \brief resetChronicOITesting initializes Chronic OI diagnostics at model start and resets them as needed during the run, removing all the results
+ * \param isInit a bool indicating whether this is called at initiation 
+ **/
+void StateUpdater::resetChronicOITesting(bool isInit){
+	//Set curr index and next index
+	setCurrChronicOITestIndex(SimContext::NOT_APPL);
+	/** Initialize all test results to none */
+	for (int i = 0; i < SimContext::CHRONIC_OI_DIAG_TEST_ORDER_NUM; i++)
+		setChronicOITestResult(SimContext::CHRONIC_OI_TEST_NEG, i);
+
+	setChronicOITestResultPickup(false, -1,  false, SimContext::CHRONIC_OI_TEST_NEG, -1, false);
+
+	//Don't trace if called as part of initiation, otherwise do the usual trace for calling function during the run
+	if(!isInit){
+ 		if(patient->generalState.tracingEnabled){
+			tracer->printTrace(1, "**%d CHRONIC OI DIAGNOSTICS RESET, Patient must meet Chronic OI diagnostic initiation criteria to resume testing \n", patient->generalState.monthNum);	
+		}	
+	}	
+}/* end resetChronicOITesting */
+
+/** \brief setCurrChronicOITestIndex sets the index of the current Chronic OI test in the chain the patient is on.
+ * \param index an integer representing the current test.  -1 means none
+ **/
+void StateUpdater::setCurrChronicOITestIndex(int index){
+	patient->chronicOIState.currTestIndex = index;
+}/* end setCurrChronicOITestIndex */
+
+/** \brief performChronicOITest performs a Chronic OI test
+ * \param testNum an integer representing the number of the test to perform
+ * 
+ *  */
+void StateUpdater::performChronicOITest(int testNum){
+	SimContext::ChronicOIInputs::ChronicOITest chronicOITest = simContext->getChronicOIInputs()->chronicOITests[testNum];
+
+	//Roll for prob of test accept
+	double randNum = CepacUtil::getRandomDouble(100330, patient);
+	double probAccept = 0.0;
+	if(patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG){
+		probAccept = chronicOITest.probAcceptHIVNeg;
+	}
+	else{
+		probAccept = chronicOITest.probAcceptHIVPos[patient->diseaseState.currTrueCD4Strata];
+	}
+	if (randNum < probAccept){
+
+		//increment costs and qol for test
+		incrementCostsChronicOITest(chronicOITest.cost, testNum);
+		accumulateQOLModifier(chronicOITest.QOLMod);
+
+		// Output tracing if enabled
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d CHRONIC OI TEST %d ACCEPTED, %1.2lf QAred, $ %1.0lf;\n",
+				patient->generalState.monthNum,
+				testNum,
+				patient->generalState.QOLValue,
+				patient->generalState.costsDiscounted);
+		}
+
+		//Roll for time of result pickup (or lack thereof)
+		int monthsToPickup = (int)(CepacUtil::getRandomGaussian(chronicOITest.timeToPickupMean, chronicOITest.timeToPickupStdDev, 100160, patient)+0.5);
+		if (monthsToPickup < 0)
+			monthsToPickup = 0;
+
+		bool resetTests = false;
+		if (monthsToPickup > chronicOITest.monthsToReset){
+			resetTests = true;
+		}	
+
+		// roll for result
+		double probPositive;
+		SimContext::CHRONIC_OI_STATE chronicOIState = patient->chronicOIState.currTrueChronicOIState;
+
+		if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG)
+			probPositive = chronicOITest.probPositiveHIVNeg[chronicOIState];
+		else
+			probPositive = chronicOITest.probPositiveHIVPos[chronicOIState][patient->diseaseState.currTrueCD4Strata];
+
+		randNum = CepacUtil::getRandomDouble(100150, patient);
+		SimContext::CHRONIC_OI_TEST_RESULT result;
+		if (randNum < probPositive)
+			result = SimContext::CHRONIC_OI_TEST_POS;
+		else
+			result = SimContext::CHRONIC_OI_TEST_NEG;
+
+		// Update the longitudinal statistics for the result of the test
+		RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+		if (currTime) {
+			currTime->numChronicOITestResults[testNum][chronicOIState][result]++;
+		}
+
+		bool willPickup = false;
+
+		//Roll for result pickup
+		randNum = CepacUtil::getRandomDouble(100140, patient);
+		if (randNum < chronicOITest.probPickup){
+			//will pickup
+			willPickup = true;
+			setChronicOITestResultPickup(true, testNum, true, result, patient->generalState.monthNum + monthsToPickup, resetTests);
+
+			if (patient->generalState.tracingEnabled)
+				tracer->printTrace(1, "**%d CHRONIC OI TEST %d, pickup in month:%d, result:%s;\n", patient->generalState.monthNum,
+						testNum,
+						patient->generalState.monthNum + monthsToPickup,
+						SimContext::DIAG_STATUS_STRS[result]);
+		}//end will pickup test
+		else{
+			setChronicOITestResultPickup(true, testNum, false, SimContext::CHRONIC_OI_TEST_NEG, patient->generalState.monthNum + monthsToPickup, resetTests);
+
+			//will not pickup
+			if (patient->generalState.tracingEnabled)
+				tracer->printTrace(1, "**%d CHRONIC OI TEST %d, will not pick up, fail to pickup in month:%d;\n", patient->generalState.monthNum,
+						testNum, patient->generalState.monthNum + monthsToPickup);
+		}
+	}
+	else{
+		//Did not accept
+		if (patient->generalState.tracingEnabled)
+			tracer->printTrace(1, "**%d CHRONIC OI TEST %d, not accepted\n", patient->generalState.monthNum, testNum);
+
+		//check if should interpret partial result
+		if (simContext->getChronicOIInputs()->chronicOIDiagnosticAllowIncomplete && patient->chronicOIState.currTestIndex == 1){
+			performChronicOIDiagnosis(0, patient->chronicOIState.currChronicOISymptoms);
+		}
+
+		//Reset tests if allow no diagnosis
+		if(simContext->getChronicOIInputs()->chronicOIDiagnosticAllowNoDiagnosis){
+			resetChronicOITesting();
+		}
+	}
+
+}/* end performChronicOITest */
+
+/** \brief scheduleChronicOIResultPickup adds a pending result of a Chronic OI test to be picked up.
+ * \param hasResult a bool for whether their is a result to pickup or not
+ * \param testNum the ID number of the Chronic OI test
+ * \param willPickupResult a bool for whether the patient will pickup the result
+ * \param result a SimContext::CHRONIC_OI_TEST_RESULT for the result
+ * \param monthOfPickup an int for when the test should be returned
+ * \param resetTests a bool that determines if the patient should restart all tests upon pickup (due to taking too long to pickup)
+ **/
+void StateUpdater::setChronicOITestResultPickup(bool hasResult, int testNum, bool willPickupResult, SimContext::CHRONIC_OI_TEST_RESULT result, int monthOfPickup, bool resetTests){
+	patient->chronicOIState.hasPendingResult = hasResult;
+	if (hasResult){
+		patient->chronicOIState.currPendingResultTestNum = testNum;
+		patient->chronicOIState.willPickupResult = willPickupResult;
+		patient->chronicOIState.currPendingResult = result;
+		patient->chronicOIState.monthOfResultPickup = monthOfPickup;
+		patient->chronicOIState.resetTestsOnPickup = resetTests;
+	}
+}/* end scheduleChronicOIResultPickup */
+
+/** \brief updateChronicOIDiagnosticResults updates the statistics for final diagnostic Chronic OI results
+ * \param result a bool for final diagnostic result
+ **/
+void StateUpdater::updateChronicOIDiagnosticResults(SimContext::CHRONIC_OI_DIAG_STATE result){
+	// Update the longitudinal statistics for the result of the diagnostics
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		SimContext::CHRONIC_OI_STATE chronicOIState = patient->chronicOIState.currTrueChronicOIState;
+		currTime->numChronicOIDiagnosticResults[chronicOIState][result]++;
+	}
+
+}/* end updateChronicOIDiagnosticResults */
+
+
+/** \brief performChronicOIDiagnosis makes a diagnosis based on test results or clinical judgement if no tests available, then rolls for linkage to Chronic OI care
+ * 	\param currIndex the index of the last test the patient had, if any
+ * 	\param hasSymptoms a bool indicating whether the patient has symptoms (signs of illness noticeable to them or observed by a clinician)
+ * 	\param isProvisional a bool indicating whether this will be a provisional diagnosis (based on clinical judgement) in settings with no access to tests 
+ **/
+void StateUpdater::performChronicOIDiagnosis(int currIndex, bool hasSymptoms, bool isProvisional){
+	SimContext::CHRONIC_OI_DIAG_STATE newDiagnosticState = SimContext::CHRONIC_OI_DIAG_NONE;
+	//If no tests are available, roll for the clinician making a diagnosis based on their judgement
+	if(isProvisional){
+		double randNum = CepacUtil::getRandomDouble(240010, patient);
+		for (int i = 0; i < SimContext::CHRONIC_OI_DIAG_STATE_NUM; i++) {
+			if ((simContext->getChronicOIInputs()->probProvisionalDiagnosisNoTestsAvail[hasSymptoms][i] > 0) &&
+				(randNum < simContext->getChronicOIInputs()->probProvisionalDiagnosisNoTestsAvail[hasSymptoms][i])) {
+					newDiagnosticState = (SimContext::CHRONIC_OI_DIAG_STATE) i;
+					break;
+			}
+			randNum -= simContext->getChronicOIInputs()->probProvisionalDiagnosisNoTestsAvail[hasSymptoms][i];
+		}
+	}
+	else{
+		//End of chain so interpret results by comparing them to the interpretation matrices - note that the test results are SimContext::CHRONIC_OI_TEST_RESULT type, with positive = 0
+		if (currIndex == 0){
+			if (simContext->getChronicOIInputs()->chronicOIDiagnosticResultMatrix1Test[hasSymptoms][patient->chronicOIState.testResults[0]] == 1){
+				newDiagnosticState = SimContext::CHRONIC_OI_DIAG_POS_LATENT;
+			}	
+			else if(simContext->getChronicOIInputs()->chronicOIDiagnosticResultMatrix1Test[hasSymptoms][patient->chronicOIState.testResults[0]] == 2){
+				newDiagnosticState = SimContext::CHRONIC_OI_DIAG_POS_ACTIVE;
+			}
+		}
+		else if (currIndex == 1){
+			if (simContext->getChronicOIInputs()->chronicOIDiagnosticResultMatrix2Tests[hasSymptoms][patient->chronicOIState.testResults[0]][patient->chronicOIState.testResults[1]] == 1){
+				newDiagnosticState = SimContext::CHRONIC_OI_DIAG_POS_LATENT;
+			}
+			else if (simContext->getChronicOIInputs()->chronicOIDiagnosticResultMatrix2Tests[hasSymptoms][patient->chronicOIState.testResults[0]][patient->chronicOIState.testResults[1]] == 2){
+				newDiagnosticState = SimContext::CHRONIC_OI_DIAG_POS_ACTIVE;
+			}
+		}
+	}	
+	//Update state and statistics
+	setChronicOIDiagnosticState(newDiagnosticState);
+	updateChronicOIDiagnosticResults(newDiagnosticState);
+	if(newDiagnosticState != SimContext::CHRONIC_OI_DIAG_NONE){
+		//roll for linkage
+		// Output tracing if enabled
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d CHRONIC OI DIAGNOSTICS FINISHED, Final Result: %s;\n", patient->generalState.monthNum, SimContext::CHRONIC_OI_DIAG_STATE_STRS[newDiagnosticState]);
+		}
+
+		double randNum = CepacUtil::getRandomDouble(100130, patient);
+		double probLink;
+		if(isProvisional){
+			probLink = simContext->getChronicOIInputs()->probLinkChronicOICareProvisionalDiag[newDiagnosticState];
+		}
+		else if (simContext->getChronicOIInputs()->isIntegrated){
+			probLink = simContext->getChronicOIInputs()->probLinkChronicOICareIntegrated[newDiagnosticState];
+		}	
+		else{
+			probLink = simContext->getChronicOIInputs()->probLinkChronicOICareNonIntegrated[newDiagnosticState];
+		}	
+		if (randNum < probLink){
+			//Set their Chronic OI state to in care
+			setChronicOICareState(SimContext::CHRONIC_OI_CARE_IN_CARE);
+			// Output tracing if enabled
+			if (patient->generalState.tracingEnabled) {
+				tracer->printTrace(1, "**%d LINKING TO CHRONIC OI CARE\n", patient->generalState.monthNum);
+			}
+			//If they are HIV LTFU from an integrated TB/HIV clinic, check whether they should automatically be returned to care
+			if(patient->monitoringState.careState == SimContext::HIV_CARE_LTFU && simContext->getChronicOIInputs()->isIntegrated && simContext->getChronicOIInputs()->RTCForHIVUponLinkageIntegrated){
+				setCurrLTFUState(SimContext::LTFU_STATE_RETURNED);
+				// Output tracing if enabled
+				if (patient->generalState.tracingEnabled) {
+					tracer->printTrace(1, "**%d PATIENT RETURNED TO CARE;\n", patient->generalState.monthNum);
+				}
+			}	
+
+			// If patient is HIV Pos and has not yet linked to HIV care, roll for detection and schedule initial visit if so
+			if (patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG && !patient->monitoringState.isLinked){
+				double randNum = CepacUtil::getRandomDouble(140080, patient);
+				double probDet = 0;
+				if (simContext->getChronicOIInputs()->isIntegrated)
+					probDet = simContext->getChronicOIInputs()->probHIVDetUponLinkageIntegrated;
+				else
+					probDet = simContext->getChronicOIInputs()->probHIVDetUponLinkageNonIntegrated;
+
+				if (randNum < probDet) {
+					if(patient->monitoringState.isDetectedHIVPositive){
+						setDetectedHIVState(true, SimContext::HIV_DET_CHRONIC_OI_PREV_DET);
+						setLinkedState(true, SimContext::HIV_DET_CHRONIC_OI_PREV_DET);
+					}	
+					else{
+						setDetectedHIVState(true, SimContext::HIV_DET_CHRONIC_OI);
+						setLinkedState(true, SimContext::HIV_DET_CHRONIC_OI_PREV_DET);
+					}
+
+					// Set next month as a clinic visit
+					scheduleInitialClinicVisit(patient->generalState.monthNum +1);
+					if (patient->generalState.tracingEnabled){
+						tracer->printTrace(1, "**%d HIV DETECTED AND LINKED BY CHRONIC OI;\n", patient->generalState.monthNum);
+					}
+				}
+			}
+		}
+		else{
+			if (patient->generalState.tracingEnabled) {
+				tracer->printTrace(1, "**%d CHRONIC OI TESTING DID NOT LINK TO CHRONIC OI CARE\n", patient->generalState.monthNum);
+			}
+		}
+	}
+	else{
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d CHRONIC OI DIAGNOSTICS FINISHED, Final Result: %s;\n", patient->generalState.monthNum, SimContext::CHRONIC_OI_DIAG_STATE_STRS[newDiagnosticState]);
+		}
+	}
+
+	//reset tests
+	resetChronicOITesting();
+
+}/* end performChronicOIDiagnosis */
+
+/** \brief countInitialChronicOIState counts the Chronic OI state/strain at entry and records it in the runStats
+ *
+ * This function only should be called after the initial state has been set
+ */
+void StateUpdater::countInitialChronicOIState() {
+	//Update the "atEntry" stats
+	runStats->chronicOIStats.numInStateAtEntry[patient->chronicOIState.currTrueChronicOIState]++;
+} /* end countInitialChronicOIState */
+
+/** \brief setChronicOIProphEligibility sets whether the patient is eligibile for Chronic OI Proph
+ * \param isEligible a bool for whether the patient is eligible for Chronic OI Proph
+ * \param hasRolledEligibility a bool for whether the patient has ever rolled for Eligibility
+ **/
+void StateUpdater::setChronicOIProphEligibility(bool isEligible, bool hasRolledEligibility){
+	patient->chronicOIState.isEligibleForProph = isEligible;
+	patient->chronicOIState.hasRolledForProphEligibility = hasRolledEligibility;
+} /* end setChronicOIProphEligibility */
+
+
+/** \brief startNextChronicOIProph updates state to beginning using next Chronic OI proph
+ *
+ * This assumes there is a next Chronic OI proph already assigned
+ **/
+void StateUpdater::startNextChronicOIProph() {
+	patient->chronicOIState.isOnProph = true;
+	patient->chronicOIState.hadProph = true;
+	patient->chronicOIState.hasCompletedProph = false;
+	patient->chronicOIState.currProphIndex = patient->chronicOIState.nextProphIndex;
+	patient->chronicOIState.currProphNum = patient->chronicOIState.nextProphNum;
+	patient->chronicOIState.mostRecentProphNum = patient->chronicOIState.currProphNum;
+	patient->chronicOIState.monthOfProphStart = patient->generalState.monthNum;
+	patient->chronicOIState.isScheduledForProph = false;
+	patient->chronicOIState.hasMajorProphToxicity = false;
+} /* end startNextChronicOIProph */
+
+/** \brief stopCurrChronicOIProph updates state to stop using current Chronic OI proph, and if the proph line duration is completed updates state and statistics
+ * \param isFinished a bool defaulting to false indicating whether the patient has completed the full duration on the current Chronic OI proph
+ * 
+*/
+void StateUpdater::stopCurrChronicOIProph(bool isFinished) {
+	// Output tracing if enabled
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d STOP CHRONIC OI PROPH %d%s;\n", patient->generalState.monthNum, patient->chronicOIState.currProphNum, isFinished? " DURATION COMPLETED":" NOT COMPLETED");
+	}
+
+	patient->chronicOIState.isOnProph = false;
+	patient->chronicOIState.monthOfProphStop = patient->generalState.monthNum;
+
+	if(isFinished){
+		patient->chronicOIState.hasCompletedProph = true;
+		RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+		if(currTime)
+			currTime->numFinishedChronicOIProph[patient->chronicOIState.currProphNum][patient->chronicOIState.currTrueChronicOIState]++;
+	}
+} /* end stopCurrChronicOIProph */
+
+/** \brief setNextChronicOIProph updates proph num to be used next for TB
+ *
+ * \param hasNext a boolean that is true if there is a "next prophylaxis" to set; if hasNext is false, no "next Prophylaxis" is set
+ * \param prophIndex an integer indicating the which prophylaxis should be next
+ **/
+void StateUpdater::setNextChronicOIProph(bool hasNext, int prophIndex, int prophNum) {
+	patient->chronicOIState.hasNextProphAvailable = hasNext;
+	if (hasNext){
+		patient->chronicOIState.nextProphIndex = prophIndex;
+		patient->chronicOIState.nextProphNum = prophNum;
+	}
+} /* end setNextChronicOIProph */
+
+/** \brief scheduleNextChronicOIProph updates the time lag for scheduling the next Chronic OI proph
+ * \param monthStart an integer representing the month that the next Chronic OI proph should start
+ **/
+void StateUpdater::scheduleNextChronicOIProph(int monthStart) {
+	patient->chronicOIState.isScheduledForProph = true;
+	patient->chronicOIState.monthOfProphStart = monthStart;
+
+	// Output tracing if enabled
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d CHRONIC OI PROPH %d SCHEDULED FOR MONTH %d;\n",
+			patient->generalState.monthNum,
+			patient->chronicOIState.nextProphNum,
+			monthStart);
+	}
+} /* end scheduleNextChronicOIProph */
+
+/** \brief unscheduleNextChronicOIProph removes the next scheduled start of Chronic OI proph */
+void StateUpdater::unscheduleNextChronicOIProph() {
+	patient->chronicOIState.isScheduledForProph = false;
+	patient->chronicOIState.monthOfProphStart = SimContext::NOT_APPL;
+} /* end unscheduleNextChronicOIProph */
+
+/** \brief setChronicOIProphToxicity records the Chronic OI proph toxicity
+ *
+ * \param isMajor a boolean that is true if the new toxicity to be record is a major toxicity
+ **/
+void StateUpdater::setChronicOIProphToxicity(bool isMajor) {
+	// Update the patient state for a major toxicity
+	if (isMajor)
+		patient->chronicOIState.hasMajorProphToxicity = true;
+
+	// Update the statistics for the toxicity occurrence
+	int prophNum = patient->chronicOIState.currProphNum;
+	if (isMajor)
+		runStats->chronicOIStats.numProphMajorToxicity[prophNum]++;
+	else
+		runStats->chronicOIStats.numProphMinorToxicity[prophNum]++;
+} /* end setChronicOIProphToxicity */
+
+/** \brief startNextChronicOITreatment updates the patient state and statistics to begin the next Chronic OI treatment
+ * */
+void StateUpdater::startNextChronicOITreatment() {
+	// Update patient state for starting a new Chronic OI treatment line
+	patient->chronicOIState.isOnTreatment = true;
+	if (patient->chronicOIState.everOnTreatment)
+		patient->chronicOIState.everHadNonInitialTreatment = true;
+	patient->chronicOIState.everOnTreatment = true;
+	patient->chronicOIState.hasMajorTreatmentTox = false;
+	patient->chronicOIState.currTreatmentNum = patient->chronicOIState.nextTreatmentNum;
+	patient->chronicOIState.monthOfTreatmentStart = patient->generalState.monthNum;
+	patient->chronicOIState.monthOfMortMultStop = SimContext::NOT_APPL;
+	bool wasScheduled = patient->chronicOIState.isScheduledForTreatment;
+	patient->chronicOIState.isScheduledForTreatment = false;
+	patient->chronicOIState.mostRecentTreatNum = patient->chronicOIState.currTreatmentNum;
+
+	double cost = simContext->getChronicOIInputs()->chronicOITreatments[patient->chronicOIState.currTreatmentNum].costInitial;
+	incrementCostsChronicOITreatment(cost, patient->chronicOIState.currTreatmentNum);
+
+	//Unschedule any prophs and stop current prophs
+	if (patient->chronicOIState.isScheduledForProph)
+		unscheduleNextChronicOIProph();
+	if (patient->chronicOIState.isOnProph){
+		stopCurrChronicOIProph();
+		//Reset next proph line
+		/** Identify the first available Chronic OI proph line */
+		bool hasNext = false;
+		int prophIndex = SimContext::NOT_APPL;
+		int prophNum =  SimContext::NOT_APPL;
+		for (int i = 0; i < SimContext::CHRONIC_OI_NUM_PROPHS; i++) {
+			if (simContext->getChronicOIInputs()->prophOrder[i]!= SimContext::NOT_APPL) {
+				hasNext = true;
+				prophIndex = i;
+				prophNum = simContext->getChronicOIInputs()->prophOrder[i];
+				break;
+			}
+		}
+		setNextChronicOIProph(hasNext, prophIndex, prophNum);
+	}
+	//Pause ART if indicated
+	if(patient->chronicOIState.mostRecentDiagnosticResult == SimContext::CHRONIC_OI_DIAG_POS_ACTIVE){
+		if(simContext->getChronicOIInputs()->stopARTAtTreatmentInit && patient->generalState.monthNum <  patient->chronicOIState.minMonthNumForSafeART){
+			/** Stop the ART regimen and set target HVL back to the setpoint */
+			stopCurrARTRegimen(SimContext::ART_STOP_TREAT_CHRONIC_OI);
+			setTargetHVLStrata(patient->diseaseState.setpointHVLStrata);
+			setNextARTRegimen(true, patient->artState.prevRegimenNum);
+			/** Output tracing if enabled */
+			if (patient->generalState.tracingEnabled) {
+				tracer->printTrace(1, "**%d TAKEN OFF ART %d by %s;\n", patient->generalState.monthNum,
+					patient->artState.prevRegimenNum + 1,
+					SimContext::ART_STOP_TYPE_STRS[patient->artState.typeCurrStop]);
+			}
+		}	
+	}
+
+	if (patient->chronicOIState.nextTreatmentIsRepeat)
+		patient->chronicOIState.numRepeatCurrTreatment++;
+	else
+		patient->chronicOIState.numRepeatCurrTreatment = 0;
+	// Update statistics for the starting a new Chronic OI treatment line
+	runStats->chronicOIStats.numStartOnTreatment[patient->chronicOIState.mostRecentDiagnosticResult][patient->chronicOIState.currTreatmentNum]++;
+	// Output tracing if enabled
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d CHRONIC OI TREAT %d STARTING, $ %1.0lf;\n",
+		patient->generalState.monthNum,
+		patient->chronicOIState.currTreatmentNum,
+		patient->generalState.costsDiscounted);
+	}
+} /* end startNextChronicOITreatment */
+
+/** \brief performChronicOITreatEfficacyUpdates updates the efficacy of the patient's current Chronic OI Treatment 
+*	called at the start of treatment and any time their state changes while on successful treatment
+**/
+void StateUpdater::performChronicOITreatEfficacyUpdates(){
+	// Roll for and update the destined outcome of the treatment
+	SimContext::ChronicOIInputs::ChronicOITreatment chronicOITreat = simContext->getChronicOIInputs()->chronicOITreatments[patient->chronicOIState.currTreatmentNum];
+
+	//Roll for success - patients who are uninfected or have been "cured" (previously treated or treatment default) will automatically succeed because there's nothing there for them to be cured of
+	double probSuccess = 1.0;
+
+	if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG){
+		if(patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_LATENT){
+			probSuccess = chronicOITreat.probSuccessLatentHIVNeg;
+		}
+		else if (patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+			probSuccess = chronicOITreat.probSuccessActiveHIVNeg;
+		}
+	}
+	else{
+		if(patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_LATENT){
+			probSuccess = chronicOITreat.probSuccessLatentHIVPos[patient->diseaseState.currTrueCD4Strata];
+		}
+		else if(patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+			probSuccess = chronicOITreat.probSuccessActiveHIVPos[patient->diseaseState.currTrueCD4Strata];
+		}
+
+	}
+	if(patient->chronicOIState.hasTreatmentResistance){
+		if(patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_LATENT){
+			probSuccess = CepacUtil::probRateMultiply(probSuccess, chronicOITreat.resistMultProbSuccessLatent);
+		}
+		else if (patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+			probSuccess =  CepacUtil::probRateMultiply(probSuccess, chronicOITreat.resistMultProbSuccessActive);
+		}
+	}
+	double randNum = CepacUtil::getRandomDouble(60240, patient);
+	if (randNum < probSuccess){
+		patient->chronicOIState.treatmentSuccess = true;
+	}
+	else{
+		patient->chronicOIState.treatmentSuccess = false;
+	}
+
+	if (!patient->chronicOIState.treatmentSuccess){
+		if (!patient->chronicOIState.everHadNonInitialTreatment){
+			setChronicOIUnfavorableOutcome(SimContext::CHRONIC_OI_UNFAVORABLE_FAILURE);
+		}	
+	}		
+
+	// Output tracing if enabled
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d CURRENT CHRONIC OI TREAT %d EFFICACY: %s;\n",
+			patient->generalState.monthNum,
+			patient->chronicOIState.currTreatmentNum,
+			patient->chronicOIState.treatmentSuccess?"Success":"Failure");
+	}
+} /* end performChronicOITreatEfficacyUpdates */
+
+/** \brief stopCurrChronicOITreatment updates the patient state and statistics to stop the current Chronic OI treatment
+ *
+ * \param isFinished a boolean that is false if the patient dropped out of treatment before it finished
+ * \param isSuccess a boolean that is true if the patient was successful on treatment 
+ **/
+void StateUpdater::stopCurrChronicOITreatment(bool isFinished, bool isSuccess) {
+	// Output tracing if enabled
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d CHRONIC OI TREAT %d STOPPING;\n",
+			patient->generalState.monthNum,
+			patient->chronicOIState.currTreatmentNum);
+	}
+
+	// Update patient state for stopping Chronic OI treatment
+	patient->chronicOIState.isOnTreatment = false;
+	if(!patient->chronicOIState.hasStoppedTreatment){
+		patient->chronicOIState.monthOfInitialTreatmentStop = patient->generalState.monthNum;
+	}
+	patient->chronicOIState.hasStoppedTreatment = true;
+	patient->chronicOIState.monthOfTreatmentStop = patient->generalState.monthNum;
+	patient->chronicOIState.minMonthNumForSafeART = SimContext::NOT_APPL;
+
+	// Update the statistics for dropping out of treatment (i.e., going LTFU while on treatment) or completing treatment, and if cured
+	int treatNum = patient->chronicOIState.currTreatmentNum;
+	if (isFinished) {
+		runStats->chronicOIStats.numFinishTreatment[patient->chronicOIState.mostRecentDiagnosticResult][treatNum]++;
+		
+		if (isSuccess){
+			runStats->chronicOIStats.numSuccessfulTreatmentFinish[treatNum]++;
+			if(patient->chronicOIState.monthOfChronicOIStateChange == patient->generalState.monthNum){
+				if(patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_PREV_TREATED_ACTIVE ){
+					runStats->chronicOIStats.numTransitionsToPrevTreatedActive[treatNum]++;
+				}
+				else if(patient->chronicOIState.currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_PREV_TREATED_LATENT){
+					runStats->chronicOIStats.numTransitionsToPrevTreatedLatent[treatNum]++;
+				}
+			}	
+		}	
+	}
+	// Only possibility for stopping early currently is LTFU; after early failure and major tox people switch and start without calling this function
+	else {
+		runStats->chronicOIStats.numDropoutTreatment[patient->chronicOIState.mostRecentDiagnosticResult][treatNum]++;
+		RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+		if (currTime) {
+			currTime->numDropoutChronicOITreatment[treatNum]++;
+			currTime->numDropoutChronicOITreatmentType[patient->chronicOIState.mostRecentDiagnosticResult][treatNum]++;
+		}
+	}
+} /* end stopCurrChronicOITreatment */
+
+/** \brief scheduleNextChronicOITreatment updates the patients next scheduled Chronic OI treatment and lag time to start
+ *
+ * \param treatNum a int indicating the next treatment line the patient should go on
+ * \param monthStart an integer indicating which month the next treatment should start
+ * \param isInitial a bool defaulting to false indicating whether this is the initial treatment for this diagnosis after linking to Chronic OI care
+ * \param isRepeat a bool defaulting to false indicating whether the patient is repeating this treatment line
+ * \param previousDuration an int defaulting to 0 indicating how many months the patient has been on this treatment line, used when they resume incomplete regimens
+ **/
+void StateUpdater::scheduleNextChronicOITreatment(int treatNum, int monthStart, bool isInitial, bool isRepeat, int previousDuration) {
+	patient->chronicOIState.isScheduledForTreatment = true;
+	patient->chronicOIState.nextTreatmentNum = treatNum;
+	patient->chronicOIState.monthOfTreatmentStart = monthStart;
+	patient->chronicOIState.nextTreatmentIsRepeat = isRepeat;
+	patient->chronicOIState.previousTreatmentDuration = previousDuration;
+
+	//Calculate lag to ART initiation/reinitiation 
+	if(isInitial && patient->chronicOIState.mostRecentDiagnosticResult == SimContext::CHRONIC_OI_DIAG_POS_ACTIVE){
+		double timeLagMean = simContext->getChronicOIInputs()->monthsLagToARTInitMean;
+		double timeLagStdDev = simContext->getChronicOIInputs()->monthsLagToARTInitStdDev;
+		int timeLag = (int) (CepacUtil::getRandomGaussian(timeLagMean, timeLagStdDev, 160020, patient) + 0.5);
+		if(timeLag < 0){
+			timeLag = 0;
+		}
+		patient->chronicOIState.minMonthNumForSafeART = monthStart + timeLag;
+	}	
+
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d CHRONIC OI TREAT %d SCHEDULED, month start:%d, previous duration: %d;\n",
+			patient->generalState.monthNum,
+			treatNum,
+			monthStart,
+			previousDuration);
+	}
+} /* end scheduleNextChronicOITreatment */
+
+/** \brief unscheduleNextChronicOITreatment removes the next scheduled start of Chronic OI treatment */
+void StateUpdater::unscheduleNextChronicOITreatment() {
+	patient->chronicOIState.isScheduledForTreatment = false;
+} /* end unscheduleNextChronicOITreatmet */
+
+/** \brief setChronicOITreatmentToxicity updates state and statistics for Chronic OI treatment toxicity
+ *
+ * \param isMajor a boolean that is true if this is a major toxicity
+ *
+ * Statistics related to Chronic OI treatment toxicity are updated here
+ **/
+void StateUpdater::setChronicOITreatmentToxicity(bool isMajor, int treatNum) {
+	// Update the statistics for the toxicity occurrence
+	if (isMajor){
+		patient->chronicOIState.hasMajorTreatmentTox = true;
+		runStats->chronicOIStats.numTreatmentMajorToxicity[treatNum]++;
+	}
+	else
+		runStats->chronicOIStats.numTreatmentMinorToxicity[treatNum]++;
+} /* end setChronicOITreatmentToxicity */
+
+/** \brief setChronicOILTFU handles the patient being LTFU to Chronic OI care
+ *
+ **/
+void StateUpdater::setChronicOILTFU() {
+	patient->chronicOIState.careState = SimContext::CHRONIC_OI_CARE_LTFU;
+	patient->chronicOIState.monthOfLTFU = patient->generalState.monthNum;
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		currTime->numNewChronicOILTFU[patient->chronicOIState.currTrueChronicOIState]++;
+	}		
+	patient->chronicOIState.willTreatmentDefault = false;
+	//Unschedule any Chronic OI treatments
+	if (patient->chronicOIState.isScheduledForTreatment)
+		unscheduleNextChronicOITreatment();
+	//Stop the current treatment regimen if any
+	if (patient->chronicOIState.isOnTreatment){
+		SimContext::CHRONIC_OI_STATE chronicOIState = patient->chronicOIState.currTrueChronicOIState;
+		int currTreatNum = patient->chronicOIState.currTreatmentNum;
+		SimContext::ChronicOIInputs::ChronicOITreatment chronicOITreat = simContext->getChronicOIInputs()->chronicOITreatments[currTreatNum];
+		int timeOnTreatment = patient->generalState.monthNum - patient->chronicOIState.monthOfTreatmentStart + patient->chronicOIState.previousTreatmentDuration;
+
+		if (!patient->chronicOIState.everHadNonInitialTreatment){
+			setChronicOIUnfavorableOutcome(SimContext::CHRONIC_OI_UNFAVORABLE_LTFU);
+		}	
+
+		patient->chronicOIState.hasIncompleteTreatment = true;
+		if(chronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+			patient->chronicOIState.monthOfMortMultStop = patient->generalState.monthNum + simContext->getChronicOIInputs()->monthsToLongTermEffectsLTFU;
+		}
+
+		patient->chronicOIState.incompleteTreatmentLine = currTreatNum;
+		patient->chronicOIState.previousTreatmentDuration = timeOnTreatment;
+		//Roll for Treatment default based on how long they have been on the regimen
+		if( chronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE || chronicOIState == SimContext::CHRONIC_OI_STATE_LATENT){
+			if (patient->chronicOIState.treatmentSuccess){
+				double probDefault = chronicOITreat.probTreatDefault[2];
+				for (int i = 0; i < 2; i++) {
+					if(timeOnTreatment <= chronicOITreat.treatDefaultTimeBounds[i]){
+						probDefault = chronicOITreat.probTreatDefault[i];
+						break;
+					}	
+				}
+				double randNum = CepacUtil::getRandomDouble(60240, patient);
+				if (randNum < probDefault){
+					//They will only transition to treatment default if they remain ltfu past the threshold for long-term effects of treatment interruption
+					patient->chronicOIState.willTreatmentDefault = true;
+
+					//Roll for treatment drug resistance after default
+					double randNum = CepacUtil::getRandomDouble(60210, patient);
+					if ((randNum < simContext->getChronicOIInputs()->chronicOITreatmentProbResistAfterDefault[currTreatNum]) &&
+					   (!patient->chronicOIState.hasTreatmentResistance)) {
+						patient->chronicOIState.willHaveResistanceUponDefault = true;
+					}
+					else
+						patient->chronicOIState.willHaveResistanceUponDefault=false;
+				}
+			}
+		}
+		//Stop the current treatment
+		stopCurrChronicOITreatment(false, false);
+	}
+
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d CHRONIC OI LTFU, Chronic OI State: %s;\n",
+			patient->generalState.monthNum,
+			SimContext::CHRONIC_OI_STATE_STRS[patient->chronicOIState.currTrueChronicOIState]);
+	}
+
+} /* end setChronicOILTFU */
+
+/** \brief checkForChronicOITreatmentDefault handles the transition from active state to treatment default
+ *
+ **/
+void StateUpdater::checkForChronicOITreatmentDefault(){
+	SimContext::CHRONIC_OI_STATE chronicOIState = patient->chronicOIState.currTrueChronicOIState;
+	//Patient must still be in latent or active state (no reinfection, progression, or self-cure) and be ltfu
+	if ((patient->chronicOIState.careState == SimContext::CHRONIC_OI_CARE_LTFU) &&
+	patient->chronicOIState.willTreatmentDefault && 
+	(patient->generalState.monthNum == patient->chronicOIState.monthOfLTFU + simContext->getChronicOIInputs()->monthsToLongTermEffectsLTFU) && 
+	(patient->chronicOIState.monthOfChronicOIStateChange < patient->chronicOIState.monthOfLTFU)){
+		int treatNum = patient->chronicOIState.incompleteTreatmentLine;
+		SimContext::CHRONIC_OI_STATE newChronicOIState;
+		if(chronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+			newChronicOIState = SimContext::CHRONIC_OI_STATE_ACTIVE_TREAT_DEFAULT;
+			runStats->chronicOIStats.numTransitionsToActiveTreatmentDefault[treatNum]++;
+		}
+		else if(chronicOIState == SimContext::CHRONIC_OI_STATE_LATENT){
+			newChronicOIState = SimContext::CHRONIC_OI_STATE_LATENT_TREAT_DEFAULT;
+			runStats->chronicOIStats.numTransitionsToLatentTreatmentDefault[treatNum]++;
+		}
+
+		setChronicOIDiseaseState(newChronicOIState, false, SimContext::CHRONIC_OI_INFECT_INITIAL, chronicOIState);
+		setChronicOICureState(SimContext::CHRONIC_OI_CURE_PARTIAL);
+			
+		RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+		if (currTime) {
+			currTime->numDefaultChronicOITreatment[treatNum]++;
+			if(chronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+				currTime->numDefaultChronicOITreatmentActive[treatNum]++;
+			}	
+			else {
+				currTime->numDefaultChronicOITreatmentLatent[treatNum]++;
+			}	
+		}
+
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d CHRONIC OI TREAT DEFAULT;\n",
+				patient->generalState.monthNum);
+		}
+
+		//Roll for increased resistance after default
+
+		if (patient->chronicOIState.willHaveResistanceUponDefault){
+			setChronicOITreatmentResistance(true);
+			if (patient->generalState.tracingEnabled) {
+				tracer->printTrace(1, "**%d CHRONIC OI TREAT DEFAULT RESISTANCE BEGINS;\n",
+					patient->generalState.monthNum);
+			}
+		}
+	}
+} /* end checkForChronicOITreatmentDefault( */
+
+
+/** \brief setChronicOIRTC handles the patient returning to Chronic OI care
+ *  \param maxMonthsExceeded a bool defaulting to false indicating whether the patient has been TBLTFU for more than the maximum number of months, in which case they will be unlinked from Chronic OI care
+ *
+ **/
+void StateUpdater::setChronicOIRTC(bool maxMonthsExceded) {
+	patient->chronicOIState.careState = SimContext::CHRONIC_OI_CARE_IN_CARE;
+	bool hasIncompleteTreatment = patient->chronicOIState.hasIncompleteTreatment;
+	patient->chronicOIState.hasIncompleteTreatment = false;
+	SimContext::CHRONIC_OI_STATE chronicOIState = patient->chronicOIState.currTrueChronicOIState;
+
+	//Those who have exceded max months LTFU or those not in the active state or default state will exit from care upon returning
+	if( maxMonthsExceded){
+		patient->chronicOIState.careState = SimContext::CHRONIC_OI_CARE_UNLINKED;
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d CHRONIC OI RTC UNLINKED: MAX MTHS EXCEEDED;\n",
+				patient->generalState.monthNum);
+		}
+		return;
+	}
+	double randNum = CepacUtil::getRandomDouble(140019, patient);
+	//Roll for what to do upon return, starting with being unlinked immediately and sent for re-testing
+	int timeCat = getTimeCatChronicOIRTC(patient->generalState.monthNum - patient->chronicOIState.monthOfLTFU);
+	if (randNum < simContext->getChronicOIInputs()->rtcProbUnlink[timeCat]){
+		//Re-test to update diagnosis
+		patient->chronicOIState.careState = SimContext::CHRONIC_OI_CARE_UNLINKED;
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d CHRONIC OI RTC UNLINKED;\n",
+				patient->generalState.monthNum);
+		}
+		return;
+	}
+	
+	randNum = CepacUtil::getRandomDouble(140020, patient);
+	if(randNum < simContext->getChronicOIInputs()->rtcProbRestart[timeCat]) {
+		//Restart previous line
+		if (hasIncompleteTreatment)
+			scheduleNextChronicOITreatment(patient->chronicOIState.incompleteTreatmentLine, patient->generalState.monthNum);
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d CHRONIC OI RTC RESTART PREVIOUS;\n",
+				patient->generalState.monthNum);
+		}
+		return;
+	}
+	randNum -= simContext->getChronicOIInputs()->rtcProbRestart[timeCat];
+	if (randNum < simContext->getChronicOIInputs()->rtcProbResume[timeCat]){
+		//Resume previous line
+		if (hasIncompleteTreatment){
+			scheduleNextChronicOITreatment(patient->chronicOIState.incompleteTreatmentLine, patient->generalState.monthNum, false, false, patient->chronicOIState.previousTreatmentDuration);
+		}
+		if (patient->generalState.tracingEnabled) {
+			tracer->printTrace(1, "**%d CHRONIC OI RTC RESUME PREVIOUS;\n",
+				patient->generalState.monthNum);
+		}
+		return;
+	}
+} /* end setChronicOIRTC */
+
+
+/** \brief getTimeCatChronicOIRTC gets the bucket of time that the patient has been lost to Chronic OI Care
+ * \param timeSinceLost is the number of months the patient has been LTFU from Chronic OI care
+ **/
+/* getTimeCatChronicOIRTC gets the bucket of time that the patient has been lost to Chronic OI Care */
+int StateUpdater::getTimeCatChronicOIRTC(int timeSinceLost) {
+	for(int i = 0; i < SimContext::CHRONIC_OI_RTC_TIME_CAT_NUM-1;i++){
+		if (timeSinceLost <= simContext->getChronicOIInputs()->rtcTimeBounds[i])
+			return i;
+	}
+	return SimContext::CHRONIC_OI_RTC_TIME_CAT_NUM-1;
+} /* end getTimeCatChronicOIRTC */
+
+
+/** \brief setChronicOISelfCure handles Chronic OI self-cure */
+void StateUpdater::setChronicOISelfCure(SimContext::CHRONIC_OI_STATE chronicOIState){
+	// Increment number of self-cures
+	SimContext::CHRONIC_OI_STATE newChronicOIState; 
+	if (chronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+		newChronicOIState = SimContext::CHRONIC_OI_STATE_PREV_TREATED_ACTIVE;
+		runStats->chronicOIStats.numChronicOISelfCures[SimContext::CHRONIC_OI_POS_ACTIVE]++;
+	}
+	else{
+		newChronicOIState = SimContext::CHRONIC_OI_STATE_PREV_TREATED_LATENT;
+		runStats->chronicOIStats.numChronicOISelfCures[SimContext::CHRONIC_OI_POS_LATENT]++;
+	}	
+	setChronicOICureState(SimContext::CHRONIC_OI_CURE_FULL);
+	setChronicOIDiseaseState(newChronicOIState, false, SimContext::CHRONIC_OI_INFECT_INITIAL, chronicOIState);
+
+	//Set them to unlinked
+	setChronicOICareState(SimContext::CHRONIC_OI_CARE_UNLINKED);
+	
+	// Output tracing if enabled
+	if (patient->generalState.tracingEnabled) {
+		tracer->printTrace(1, "**%d %s SELF CURE;\n", patient->generalState.monthNum, SimContext::CHRONIC_OI_STATE_STRS[chronicOIState]);
+	}
+
+	//Reset Chronic OI Testing
+	resetChronicOITesting();
+
+	//stop Chronic OI treatment if any
+	if (patient->chronicOIState.isOnTreatment){
+		stopCurrChronicOITreatment(true, true);
+	}
+
+	//Unschedule any prophs and stop current prophs
+	if (patient->chronicOIState.isScheduledForProph)
+		unscheduleNextChronicOIProph();
+	if (patient->chronicOIState.isOnProph){
+		stopCurrChronicOIProph();
+		//Reset next proph line
+		/** Identify the first available Chronic OI proph line */
+		bool hasNext = false;
+		int prophIndex = SimContext::NOT_APPL;
+		int prophNum =  SimContext::NOT_APPL;
+		for (int i = 0; i < SimContext::CHRONIC_OI_NUM_PROPHS; i++) {
+			if (simContext->getChronicOIInputs()->prophOrder[i]!= SimContext::NOT_APPL) {
+				hasNext = true;
+				prophIndex = i;
+				prophNum = simContext->getChronicOIInputs()->prophOrder[i];
+				break;
+			}
+		}
+		setNextChronicOIProph(hasNext, prophIndex, prophNum);
+	}
+
+} /* end setChronicOISelfCure */
 
 /** \brief setTrueCHRMsState updates the patients state for occurrence of CHRMs diseases
  *
@@ -4764,7 +5875,11 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 		runStats->deathStats.numDeathsUninfected++;
 		if (causeOfDeath == SimContext::DTH_ACTIVE_TB) {
 			SimContext::TB_STRAIN tbStrain = patient->tbState.currTrueTBResistanceStrain;
-			runStats->tbStats.numDeathsHIVNeg[tbStrain]++;
+			runStats->tbStats.numTBDeathsHIVNeg[tbStrain]++;
+		}
+		else if (causeOfDeath == SimContext::DTH_CHRONIC_OI) {
+			runStats->chronicOIStats.numActiveDeaths++;
+			runStats->chronicOIStats.numActiveDeathsHIVNeg++;
 		}
 	}
 	// HIV-positive patients only
@@ -4819,7 +5934,11 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 		}
 		else if (causeOfDeath == SimContext::DTH_ACTIVE_TB) {
 			SimContext::TB_STRAIN tbStrain = patient->tbState.currTrueTBResistanceStrain;
-			runStats->tbStats.numDeathsHIVPos[tbStrain]++;
+			runStats->tbStats.numTBDeathsHIVPos[tbStrain]++;
+		}
+		else if (causeOfDeath == SimContext::DTH_CHRONIC_OI) {
+			runStats->chronicOIStats.numActiveDeaths++;
+			runStats->chronicOIStats.numActiveDeathsHIVPos++;
 		}
 		else if ((causeOfDeath >= SimContext::DTH_CHRM_1) && (causeOfDeath < SimContext::DTH_CHRM_1 + SimContext::CHRM_NUM)) {
 			runStats->chrmsStats.numDeathsCHRMCD4[causeOfDeath - SimContext::DTH_CHRM_1][patient->diseaseState.currTrueCD4Strata]++;
@@ -4875,19 +5994,14 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 
 		// TB death stats
 		if(simContext->getTBInputs()->enableTB){
-			bool unfavorableIndex[SimContext::TB_NUM_UNFAVORABLE];
+			bool unfavorableTBIndex[SimContext::TB_NUM_UNFAVORABLE];
 			for (int i = 0; i < SimContext::TB_NUM_UNFAVORABLE; i++)
-				unfavorableIndex[i] = patient->tbState.hasUnfavorableOutcome[i];
+				unfavorableTBIndex[i] = patient->tbState.hasUnfavorableOutcome[i];
 
-			currTime->numDeathsTBUnfavorableOutcome[unfavorableIndex[0]][unfavorableIndex[1]][unfavorableIndex[2]][unfavorableIndex[3]]++;
+			currTime->numDeathsTBUnfavorableOutcome[unfavorableTBIndex[0]][unfavorableTBIndex[1]][unfavorableTBIndex[2]][unfavorableTBIndex[3]]++;
 
 			if (patient->tbState.isOnTreatment || patient->tbState.isOnEmpiricTreatment){
-				bool treatSuccess = false;
-				if (patient->tbState.isOnTreatment)
-					treatSuccess = patient->tbState.treatmentSuccess;
-				if (patient->tbState.isOnEmpiricTreatment)
-					treatSuccess = patient->tbState.empiricTreatmentSuccess;
-				if (!treatSuccess){
+				if (!patient->tbState.treatmentSuccess){
 					currTime->numAllDeathsWhileFailedTBTreatment++;
 					if (causeOfDeath == SimContext::DTH_ACTIVE_TB)
 						currTime->numDeathsTBWhileFailedTBTreatment++;
@@ -4922,6 +6036,43 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 			}
 		} // end if TB module is enabled
 
+		if(simContext->getChronicOIInputs()->enableChronicOI){
+			bool unfavorableIndex[SimContext::CHRONIC_OI_NUM_UNFAVORABLE];
+			for (int i = 0; i < SimContext::CHRONIC_OI_NUM_UNFAVORABLE; i++)
+				unfavorableIndex[i] = patient->chronicOIState.hasUnfavorableOutcome[i];
+
+			currTime->numDeathsChronicOIUnfavorableOutcome[unfavorableIndex[0]][unfavorableIndex[1]][unfavorableIndex[2]][unfavorableIndex[3]]++;
+
+			if (patient->chronicOIState.isOnTreatment){
+				if (!patient->chronicOIState.treatmentSuccess){
+					currTime->numAllDeathsWhileFailedChronicOITreatment++;
+					if (causeOfDeath == SimContext::DTH_CHRONIC_OI)
+						currTime->numDeathsChronicOIWhileFailedChronicOITreatment++;
+				}
+			}
+
+			if (causeOfDeath == SimContext::DTH_CHRONIC_OI){
+				currTime->numDeathsChronicOI++;
+
+				if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG){
+					currTime->numDeathsChronicOIHIVNegative++;
+				}
+				else{
+					SimContext::CD4_STRATA cd4Strata = patient->diseaseState.currTrueCD4Strata;
+					currTime->numDeathsChronicOIHIVPositive[cd4Strata]++;
+				}
+
+				if (patient->chronicOIState.careState == SimContext::CHRONIC_OI_CARE_LTFU){
+					if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG)
+						currTime->numDeathsChronicOILTFUHIVNegative++;
+					else{
+						SimContext::CD4_STRATA cd4Strata = patient->diseaseState.currTrueCD4Strata;
+						currTime->numDeathsChronicOILTFUHIVPositive[cd4Strata]++;
+					}
+				}
+			}
+		} // end if Chronic OI module is enabled
+
 		// HIV-positive patients
 		if (patient->monitoringState.careState != SimContext::HIV_CARE_NEG){
 			currTime->numDeathsPositive++;
@@ -4932,7 +6083,7 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 					break;
 				}
 			}
-			if (patient->monitoringState.hadPrevClinicVisit){
+			if (patient->monitoringState.hadPrevClinicVisit){	
 				currTime->numDeathsHIVPosHadClinicVisit++;
 			}
 			else {
@@ -5152,11 +6303,19 @@ void StateUpdater::updatePopulationStats() {
 
 	//TB unfavorable outcome
 	if(simContext->getTBInputs()->enableTB){
-		bool unfavorableIndex[SimContext::TB_NUM_UNFAVORABLE];
+		bool unfavorableTBIndex[SimContext::TB_NUM_UNFAVORABLE];
 		for (int i = 0; i < SimContext::TB_NUM_UNFAVORABLE; i++)
-			unfavorableIndex[i] = patient->tbState.hasUnfavorableOutcome[i];
+			unfavorableTBIndex[i] = patient->tbState.hasUnfavorableOutcome[i];
 
-		runStats->tbStats.numWithUnfavorableOutcome[unfavorableIndex[0]][unfavorableIndex[1]][unfavorableIndex[2]][unfavorableIndex[3]]++;
+		runStats->tbStats.numWithUnfavorableOutcome[unfavorableTBIndex[0]][unfavorableTBIndex[1]][unfavorableTBIndex[2]][unfavorableTBIndex[3]]++;
+	}
+	//Chronic OI unfavorable outcome
+	if(simContext->getChronicOIInputs()->enableChronicOI){
+		bool unfavorableIndex[SimContext::CHRONIC_OI_NUM_UNFAVORABLE];
+		for (int i = 0; i < SimContext::CHRONIC_OI_NUM_UNFAVORABLE; i++)
+			unfavorableIndex[i] = patient->chronicOIState.hasUnfavorableOutcome[i];
+
+		runStats->chronicOIStats.numWithUnfavorableOutcome[unfavorableIndex[0]][unfavorableIndex[1]][unfavorableIndex[2]][unfavorableIndex[3]]++;
 	}
 
 } /* end updatePopulationStats */
@@ -5518,9 +6677,9 @@ void StateUpdater::incrementNumLabStagingTests() {
  **/
 void StateUpdater::incrementCostsPrEP(double cost, double percent) {
 	runStats->overallCosts.costsPrEP += cost * patient->generalState.discountFactor;
+	patient->monitoringState.costsPrEP += cost * patient->generalState.discountFactor;
 	runStats->overallCosts.costsDrugs += cost;
 	runStats->overallCosts.costsDrugsDiscounted += cost * patient->generalState.discountFactor;
-	patient->monitoringState.costsPrEP += cost * patient->generalState.discountFactor;
 
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
@@ -5696,7 +6855,7 @@ void StateUpdater::incrementCostsInfantHIVProphDirect(double cost) {
 	runStats->overallCosts.costsInfantHIVProph += cost * patient->generalState.discountFactor;
 	runStats->overallCosts.costsDrugs += cost;
 	runStats->overallCosts.costsDrugsDiscounted += cost * patient->generalState.discountFactor;
-
+	
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
 		currTime->costsInfantHIVProphDirect += cost * patient->generalState.discountFactor;
@@ -6287,7 +7446,107 @@ void StateUpdater::incrementCostsTBTest(double testCost, double dstCost, int tes
 	}
 }
 
+/** \brief incrementCostsChronicOIProph adds a Chronic OI proph cost to patients total
+ *
+ * \param prophNum an integer representing which prophylaxis regimen caused the cost to be accrued
+ * \param cost a double representing the cost to be added
+ *
+ *
+ * \see StateUpdater::incrementCostsCommon(double, double)
+ **/
+void StateUpdater::incrementCostsChronicOIProph(int prophNum, double cost) {
+	double discountedCost = cost * patient->generalState.discountFactor;
+	double undiscountedCost = cost;
+	runStats->overallCosts.costsDrugs += undiscountedCost;
+	runStats->overallCosts.costsDrugsDiscounted += discountedCost;
 
+	//Update coststats variables
+	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
+		//OI Proph costs
+		if (patient->generalState.costSubgroups[i]){
+			costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIProph += undiscountedCost;
+			costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIProph += discountedCost;
+
+			if (patient->monitoringState.hasObservedCD4){
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIProph += undiscountedCost;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIProph += discountedCost;
+			}
+			else{
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIProph += undiscountedCost;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIProph += discountedCost;
+			}
+		}
+	}
+
+	incrementCostsChronicOICommon(cost, 1.0);
+	incrementCostsCommon(cost, 1.0);
+} /* end incrementCostsChronicOIProph */
+
+/** \brief incrementCostsChronicOITreatment adds a Chronic OI treatment cost to patients total
+ *
+ * \param testCost a double representing the treatment cost to be added
+ * \param treatmentNum an int representing the treatment number
+ *
+ * The costs will be discounted
+ *
+ * \see StateUpdater::incrementCostsCommon(const double, double) */
+void StateUpdater::incrementCostsChronicOITreatment(double treatCost, int treatmentNum) {
+	double discountedCost = treatCost * patient->generalState.discountFactor;
+	double undiscountedCost = treatCost;
+
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		currTime->costsChronicOICare[patient->chronicOIState.mostRecentDiagnosticResult] += discountedCost;
+	}	
+
+	//Update coststats variables
+	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
+		//Chronic OI treatment Cost
+		if (patient->generalState.costSubgroups[i]){
+			costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOITreatmentRegimens += undiscountedCost;
+			costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOITreatmentRegimens += discountedCost;
+
+			if (patient->monitoringState.hasObservedCD4){
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOITreatmentRegimens += undiscountedCost;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOITreatmentRegimens += discountedCost;
+			}
+			else{
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOITreatmentRegimens += undiscountedCost;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOITreatmentRegimens += discountedCost;
+			}
+		}
+	}
+
+	runStats->overallCosts.costsDrugs += undiscountedCost;
+	runStats->overallCosts.costsDrugsDiscounted += discountedCost;
+    runStats->overallCosts.costsChronicOITreatmentByLine[treatmentNum] += discountedCost;
+    runStats->overallCosts.costsChronicOITreatment += discountedCost;
+
+	incrementCostsChronicOICommon(treatCost, 1.0);
+	incrementCostsCommon(treatCost, 1.0);
+} /* end incrementCostsChronicOITreatment */
+
+/** \brief incrementCostsChronicOITest adds a Chronic OI test cost to patients total
+ *
+ * \param testCost a double representing the test cost to be added
+ * \param testNum an int representing the id of the Chronic OI Test
+ *
+ * The cost will be discounted
+ *
+ * \see StateUpdater::incrementCostsCommon(double, double)
+ **/
+void StateUpdater::incrementCostsChronicOITest(double testCost, int testNum){
+	runStats->overallCosts.costsChronicOITestsTotal += testCost * patient->generalState.discountFactor;
+	if (testNum > -1 && testNum < SimContext::CHRONIC_OI_NUM_TESTS){
+        runStats->overallCosts.costsChronicOITests[testNum] += testCost * patient->generalState.discountFactor;
+	}
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		currTime->chronicOITestingCosts += testCost * patient->generalState.discountFactor;
+	}	
+    incrementCostsCommon(testCost, 1.0);
+    incrementCostsChronicOICommon(testCost, 1.0);
+}
 
 /** \brief incrementCostsToxicity adds a toxicity cost to the patients total
  *
@@ -6340,6 +7599,23 @@ void StateUpdater::incrementCostsToxicity(double cost) {
 	if (treatmentNum != SimContext::NOT_APPL)
         runStats->overallCosts.costsTBTreatmentToxByLine[treatmentNum] += patient->generalState.discountFactor * cost;
 } /* end incrementCostsTBToxicity */
+
+
+/** \brief incrementCostsChronicOIToxicity adds a Chronic OI toxicity cost to the patients total
+ *
+ * \param cost a double representing the cost to be added
+ * \param treatmentNum an int representing the TB treatment line corresponding to the tox
+ *
+ * This function calls incrementCostsToxicity, which will calculate both discounted and undiscounted costs
+ *
+ * \see StateUpdater::incrementCostsCommon(double, double)
+ **/
+	void StateUpdater::incrementCostsChronicOIToxicity(double cost, int treatmentNum) {
+	incrementCostsToxicity(cost);
+	incrementCostsChronicOICommon(cost, 1.0);
+	if (treatmentNum != SimContext::NOT_APPL)
+        runStats->overallCosts.costsChronicOITreatmentToxByLine[treatmentNum] += patient->generalState.discountFactor * cost;
+} /* end incrementCostsChronicOIToxicity */
 
 /** \brief incrementCostsCHRMs adds a CHRMs cost to the patients total
  *
@@ -6535,34 +7811,98 @@ void StateUpdater::incrementCostsAcuteOIUntreated(const double *costArray, doubl
 	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
 		//Routine care Costs
 		if (patient->generalState.costSubgroups[i]){
-			costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsOIUntreated += undiscountedCostTotal;
-			costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsOIUntreated += discountedCostTotal;
+			costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsAcuteOIUntreated += undiscountedCostTotal;
+			costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsAcuteOIUntreated += discountedCostTotal;
 
 			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
-				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsOIUntreatedCategory[j] += costArray[j] * multiplier;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsAcuteOIUntreatedCategory[j] += costArray[j] * multiplier;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsAcuteOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
 			}
 
 			if (patient->monitoringState.hasObservedCD4){
-				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOIUntreated += undiscountedCostTotal;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOIUntreated += discountedCostTotal;
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsAcuteOIUntreated += undiscountedCostTotal;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsAcuteOIUntreated += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
-					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOIUntreatedCategory[j] += costArray[j] * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsAcuteOIUntreatedCategory[j] += costArray[j] * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsAcuteOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
 				}
 			}
 			else{
-				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsOIUntreated += undiscountedCostTotal;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsOIUntreated += discountedCostTotal;
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsAcuteOIUntreated += undiscountedCostTotal;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsAcuteOIUntreated += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
-					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsOIUntreatedCategory[j] += costArray[j] * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsAcuteOIUntreatedCategory[j] += costArray[j] * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsAcuteOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
 				}
 			}
 		}
 	}
 	incrementCostsCommon(costArray, 1.0, multiplier);
 } /* end incrementCostsAcuteOIUntreated */
+
+/** \brief incrementCostsChronicOIUntreated adds a cost of untreated latent or active Chronic OIs to cost totals and does detailed costs for active Chronic OI
+ *
+ *	\param cost a double representing the cost to be added
+ *	\param chronicOIPosState a SimContext::CHRONIC_OI_POS indicating whether the patient is in the Latent or Active Chronic OI State
+ *	\param multiplier a double defaulting to 1.0 representing the percent of the cost to apply
+ *
+ *	\see StateUpdater::incrementCostsChronicOICommon(const double*, double)
+ *	\see StateUpdater::incrementCostsCommon(const double*, double) 
+ */
+void StateUpdater::incrementCostsChronicOIUntreated(const double *costArray, SimContext::CHRONIC_OI_POS chronicOIPosState, double multiplier) {
+	incrementCostsCommon(costArray, 1.0, multiplier);
+	incrementCostsChronicOICommon(costArray, 1.0, multiplier);
+
+	double discountedCostTotal = 0.0;
+	double undiscountedCostTotal = 0.0;
+	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
+		discountedCostTotal += costArray[i];
+		undiscountedCostTotal += costArray[i];
+	}
+	undiscountedCostTotal *= multiplier;
+	discountedCostTotal *= patient->generalState.discountFactor * multiplier;
+
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		currTime->costsUntreatedChronicOI[chronicOIPosState] += discountedCostTotal;
+	}	
+
+	//Untreated Latent is not in the detailed outputs so return
+	if(chronicOIPosState != SimContext::CHRONIC_OI_POS_ACTIVE){
+		return;
+	}
+
+	//Update coststats variables
+	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
+		//Routine care Costs
+		if (patient->generalState.costSubgroups[i]){
+			costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIUntreated += undiscountedCostTotal;
+			costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIUntreated += discountedCostTotal;
+
+			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIUntreatedCategory[j] += costArray[j] * multiplier;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+			}
+
+			if (patient->monitoringState.hasObservedCD4){
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIUntreated += undiscountedCostTotal;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIUntreated += discountedCostTotal;
+				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
+					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIUntreatedCategory[j] += costArray[j] * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+				}
+			}
+			else{
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIUntreated += undiscountedCostTotal;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIUntreated += discountedCostTotal;
+				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
+					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIUntreatedCategory[j] += costArray[j] * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+				}
+			}
+		}
+	}
+} /* end incrementCostsChronicOIUntreated */
 
 /** \brief incrementCostsDeath adds a death medicine cost to the patients total costs
  *
@@ -6687,6 +8027,71 @@ void StateUpdater::incrementCostsTBMedVisit(const double *costArray, double perc
         runStats->overallCosts.costsTBMedicationVisits[i] += costArray[i] * percent * multiplier* patient->generalState.discountFactor;
 	}
 } /* end incrementCostsTBMedVisit */
+
+/** \brief incrementCostsChronicOIClinicVisit adds a Chronic OI provider visit or medication pick-up visit cost to the patients total costs and the total for the visit type, then updates detailed cost outputs for chronic OI clinic visits
+ *
+ *	\param costArray a pointer to an array of doubles of size SimContext::COST_NUM_TYPES representing the costs to be added
+ *	\param isProviderVisit a bool incidating whether this is a provider visit - if not, it's a medication pick-up visit
+ *	\param percent a double representing the percent of the cost to apply
+ *	\see StateUpdater::incrementCostsCommon(const double*, double)
+ */
+void StateUpdater::incrementCostsChronicOIClinicVisit(const double *costArray, bool isProviderVisit, double percent, double multiplier) {
+	double discountedCostTotal = 0.0;
+	double undiscountedCostTotal = 0.0;
+	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
+		discountedCostTotal += costArray[i];
+		undiscountedCostTotal += costArray[i];
+	}
+	undiscountedCostTotal *= multiplier;
+	discountedCostTotal *= patient->generalState.discountFactor * multiplier;
+
+    if(isProviderVisit){
+		for (int i = 0; i < SimContext::COST_NUM_TYPES; i++){
+        	runStats->overallCosts.costsChronicOIProviderVisits[i] += costArray[i] * percent * multiplier* patient->generalState.discountFactor;
+		}	
+	}
+	else{
+		for (int i = 0; i < SimContext::COST_NUM_TYPES; i++){
+        	runStats->overallCosts.costsChronicOIMedicationVisits[i] += costArray[i] * percent * multiplier* patient->generalState.discountFactor;
+		}
+	}
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		currTime->costsChronicOICare[patient->chronicOIState.mostRecentDiagnosticResult] += discountedCostTotal;
+	}	
+	//Update coststats variables
+	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
+		// Chronic OI visit Costs
+		if (patient->generalState.costSubgroups[i]){
+			costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIClinicVisits += undiscountedCostTotal;
+			costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIClinicVisits += discountedCostTotal;
+
+			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIClinicVisitCategory[j] += costArray[j] * multiplier;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsChronicOIClinicVisitCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+			}
+
+			if (patient->monitoringState.hasObservedCD4){
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIClinicVisits += undiscountedCostTotal;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIClinicVisits += discountedCostTotal;
+				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
+					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIClinicVisitCategory[j] += costArray[j] * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsChronicOIClinicVisitCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+				}
+			}
+			else{
+				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIClinicVisits += undiscountedCostTotal;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIClinicVisits += discountedCostTotal;
+				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
+					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIClinicVisitCategory[j] += costArray[j] * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsChronicOIClinicVisitCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+				}
+			}
+		}
+	}
+	incrementCostsCommon(costArray, percent, multiplier);
+	incrementCostsChronicOICommon(costArray, percent, multiplier);
+} /* end incrementCostsChronicOIClinicVisit */
 
 /** \brief updateInitialDistributions updates the initial statistics for patients upon HIV infection */
 void StateUpdater::updateInitialDistributions() {
@@ -6950,8 +8355,8 @@ void StateUpdater::updateLongitSurvival() {
 				currTime->numOnTBTreatmentTotal[patient->tbState.currTreatmentNum]++;
 			}	
 			else if (patient->tbState.isOnEmpiricTreatment){
-				currTime->numOnEmpiricTBTreatmentByState[patient->tbState.currTrueTBDiseaseState][patient->tbState.currEmpiricTreatmentNum]++;
-				currTime->numOnEmpiricTBTreatmentTotal[patient->tbState.currEmpiricTreatmentNum]++;
+				currTime->numOnEmpiricTBTreatmentByState[patient->tbState.currTrueTBDiseaseState][patient->tbState.currTreatmentNum]++;
+				currTime->numOnEmpiricTBTreatmentTotal[patient->tbState.currTreatmentNum]++;
 			}
 			if (patient->tbState.currTrueTBDiseaseState != SimContext::TB_STATE_UNINFECTED)
 				currTime->numTBStrain[patient->tbState.currTrueTBResistanceStrain]++;
@@ -6964,25 +8369,15 @@ void StateUpdater::updateLongitSurvival() {
 					currTime->numObservedTBByTrueTBStrain[obsvStrain][patient->tbState.currTrueTBResistanceStrain]++;
 			}
 
-			bool unfavorableIndex[SimContext::TB_NUM_UNFAVORABLE];
+			bool unfavorableTBIndex[SimContext::TB_NUM_UNFAVORABLE];
 			for (int i = 0; i < SimContext::TB_NUM_UNFAVORABLE; i++)
-				unfavorableIndex[i] = patient->tbState.hasUnfavorableOutcome[i];
+				unfavorableTBIndex[i] = patient->tbState.hasUnfavorableOutcome[i];
 
-			currTime->numTBUnfavorableOutcome[unfavorableIndex[0]][unfavorableIndex[1]][unfavorableIndex[2]][unfavorableIndex[3]]++;
+			currTime->numTBUnfavorableOutcome[unfavorableTBIndex[0]][unfavorableTBIndex[1]][unfavorableTBIndex[2]][unfavorableTBIndex[3]]++;
 
 			if (patient->tbState.isOnTreatment || patient->tbState.isOnEmpiricTreatment){
-				bool treatSuccess = false;
-				int treatNum = 0;
-				if (patient->tbState.isOnTreatment){
-					treatNum = patient->tbState.currTreatmentNum;
-					treatSuccess = patient->tbState.treatmentSuccess;
-				}
-				if (patient->tbState.isOnEmpiricTreatment){
-					treatNum = patient->tbState.currEmpiricTreatmentNum;
-					treatSuccess = patient->tbState.empiricTreatmentSuccess;
-				}
-
-				if (treatSuccess){
+				int treatNum = patient->tbState.currTreatmentNum;
+				if (patient->tbState.treatmentSuccess){
 					currTime->numOnSuccessfulTBTreatment[treatNum]++;
 					if(patient->tbState.currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_PULM)
 						currTime->numOnSuccessfulTBTreatmentPulm[treatNum]++;
@@ -6998,6 +8393,59 @@ void StateUpdater::updateLongitSurvival() {
 				}
 			}
 		} // end if TB is enabled
+		
+		if (simContext->getChronicOIInputs()->enableChronicOI){
+			currTime->numAliveChronicOI[patient->chronicOIState.currTrueChronicOIState]++;
+			currTime->numAliveChronicOIDiagState[patient->chronicOIState.currTrueChronicOIState][patient->chronicOIState.mostRecentDiagnosticResult]++;
+			if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG){
+				currTime->numAliveChronicOIHIVNeg[patient->chronicOIState.currTrueChronicOIState]++;
+			}
+			else{
+				currTime->numAliveChronicOIHIVPos[patient->diseaseState.currTrueCD4Strata][patient->chronicOIState.currTrueChronicOIState]++;
+			}
+			if (patient->chronicOIState.currChronicOISymptoms){
+				if (patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG){
+					currTime->numHIVPosChronicOISymptoms[patient->diseaseState.currTrueCD4Strata][patient->monitoringState.careState]++;
+				}
+				else{
+					currTime->numHIVNegChronicOISymptoms++;
+				}	
+			}
+			if (patient->chronicOIState.careState == SimContext::CHRONIC_OI_CARE_LTFU)
+				currTime->numChronicOILTFU++;
+			if (patient->chronicOIState.isOnProph)
+				currTime->numOnChronicOIProph[patient->chronicOIState.currProphNum][patient->chronicOIState.currTrueChronicOIState]++;
+			if (patient->chronicOIState.isOnTreatment)
+				currTime->numOnChronicOITreatmentType[patient->chronicOIState.mostRecentDiagnosticResult][patient->chronicOIState.currTreatmentNum]++;
+
+			if (patient->chronicOIState.currTrueChronicOIState != SimContext::CHRONIC_OI_STATE_UNINFECTED){
+				if(patient->chronicOIState.hasTreatmentResistance){
+					currTime->numTreatmentResistance++;
+				}	
+				if(patient->chronicOIState.hasProphResistance){
+					currTime->numProphResistance++;
+				}
+			}	
+
+			bool unfavorableIndex[SimContext::CHRONIC_OI_NUM_UNFAVORABLE];
+			for (int i = 0; i < SimContext::CHRONIC_OI_NUM_UNFAVORABLE; i++)
+				unfavorableIndex[i] = patient->chronicOIState.hasUnfavorableOutcome[i];
+
+			currTime->numChronicOIUnfavorableOutcome[unfavorableIndex[0]][unfavorableIndex[1]][unfavorableIndex[2]][unfavorableIndex[3]]++;
+
+			if (patient->chronicOIState.isOnTreatment){
+				int treatNum = patient->chronicOIState.currTreatmentNum;
+
+				if (patient->chronicOIState.treatmentSuccess){
+					currTime->numOnSuccessfulChronicOITreatment[treatNum]++;
+					currTime->numOnSuccessfulChronicOITreatmentType[patient->chronicOIState.mostRecentDiagnosticResult][treatNum]++;
+				}
+				else{
+					currTime->numOnFailedChronicOITreatment[treatNum]++;
+					currTime->numOnFailedChronicOITreatmentType[patient->chronicOIState.mostRecentDiagnosticResult][treatNum]++;
+				}
+			}
+		} // end if Chronic OI is enabled
 		
 		// patients with undetected HIV can still be on PrEP - their risk level is the same as it was before infection
 		if (simContext->getHIVTestInputs()->enableHIVTesting && simContext->getHIVTestInputs()->enablePrEP && patient->monitoringState.hasPrEP){
@@ -7504,6 +8952,22 @@ int StateUpdater::getAgeCategoryTBInfection(int ageMonths) {
 		return 5;
 	return 6;
 }
+
+/** \brief getAgeCategoryChronicOIInfection returns the Chronic OI infection age category for the given age
+ *
+ * \param ageMonths an integer representing the exact age for which to return the age category
+ *
+ * \return an integer representing the index of the Chronic OI infection age categories
+ **/
+int StateUpdater::getAgeCategoryChronicOIInfection(int ageMonths) {
+	int ageYears = ageMonths / 12;
+	for (int ageCat = 0; ageCat < SimContext::CHRONIC_OI_INFECT_NUM_AGE_CAT - 1; ageCat++){
+        if (ageYears < simContext->getChronicOIInputs()->incidenceAgeBounds[ageCat]){
+            return ageCat;
+        }
+	}
+	return SimContext::CHRONIC_OI_INFECT_NUM_AGE_CAT - 1;
+} /* end getAgeCategoryChronicOIInfection */
 
 /** \brief getAgeCategoryTransmRisk returns the age category for transmission risk group distribution
  *
@@ -8087,3 +9551,56 @@ void StateUpdater::incrementCostsTBCommon(const double *costArray, double percen
 		currTime->totalMonthlyTBCohortCosts += discountedCostTotal;
 	}
 } /* end incrementCostsTBCommon for cost array */
+
+
+/** \brief incrementCostsChronicOICommon increases all chronic OI cost stats that are independent of the type of cost
+ *
+ * overloaded to take in either a single cost value or a COST_NUM_TYPES sized array of costs
+ * This cost will be discounted
+ *
+ *  \param cost a double representing the cost to be added
+ *	\param percent a double representing the percent of the cost to apply
+ **/
+void StateUpdater::incrementCostsChronicOICommon(double cost, double percent) {
+	double discountFactor = patient->generalState.discountFactor;
+	double discountedCost = cost * discountFactor * percent;
+
+	// Update the patient state costs
+	runStats->overallCosts.costsChronicOITotal += discountedCost;
+
+	// Update the longitudinal cost statistics
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		currTime->totalMonthlyChronicOICohortCosts += discountedCost;
+	}
+} /* end incrementCostsChronicOICommon for single cost */
+
+/** \brief incrementCostsChronicOICommon increases all Chronic OI cost stats that are independent of the type of cost
+ *
+ * overloaded to take in either a single cost value or a COST_NUM_TYPES sized array of costs
+ *
+ * This cost will be discounted
+ *
+ *  \param costArray a pointer to an array of doubles of size SimContext::COST_NUM_TYPES representing the costs to be added
+ *	\param percent a double representing the percent of the cost to apply
+ **/
+void StateUpdater::incrementCostsChronicOICommon(const double *costArray, double percent, double multiplier) {
+	double discountFactor = patient->generalState.discountFactor;
+	double discountedCostArray[SimContext::COST_NUM_TYPES];
+	double discountedCostTotal = 0;
+
+	// Calculated the discounted cost of each type and the total costs
+	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
+		discountedCostArray[i] = costArray[i] * discountFactor * percent * multiplier;
+		discountedCostTotal += discountedCostArray[i];
+	}
+
+	// Update the patient state costs
+	runStats->overallCosts.costsChronicOITotal += discountedCostTotal;
+
+	// Update the longitudinal cost statistics
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		currTime->totalMonthlyChronicOICohortCosts += discountedCostTotal;
+	}
+} /* end incrementCostsChronicOICommon for cost array */

@@ -128,21 +128,30 @@ void EndMonthUpdater::performMonthlyUpdates() {
 		incrementCostsTBProph(prophNum, cost);
 	}
 	//Due to the timing of treatment start within the simulation month, the first TB treatment stage is calculated differently depending on whether it is at the end of the month (LTFU and costs: threshold month excluded) or the beginning of the month (toxicity: threshold month included)
-	if (patient->getTBState()->isOnTreatment) {
+	if (patient->getTBState()->isOnTreatment || patient->getTBState()->isOnEmpiricTreatment) {
 		int treatNum = patient->getTBState()->currTreatmentNum;
 		int stage = 1;
-		if((patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentStart + patient->getTBState()->previousTreatmentDuration) < simContext->getTBInputs()->TBTreatments[treatNum].stage1Duration)
+		int monthsTreated = getTimeOnTBTreat();
+		if(monthsTreated < simContext->getTBInputs()->TBTreatments[treatNum].stage1Duration)
 			stage = 0;
 		double cost = simContext->getTBInputs()->TBTreatments[treatNum].costMonthly[stage];
 		incrementCostsTBTreatment(cost, treatNum);
 	}
-	if (patient->getTBState()->isOnEmpiricTreatment) {
-		int treatNum = patient->getTBState()->currEmpiricTreatmentNum;
+	/** Increment costs for Chronic OI proph and treatments */
+	if (patient->getChronicOIState()->isOnProph) {
+		int prophNum = patient->getChronicOIState()->currProphNum;
+		double cost = simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].costMonthly;
+		incrementCostsChronicOIProph(prophNum, cost);
+	}
+
+	if (patient->getChronicOIState()->isOnTreatment) {
+		int treatNum = patient->getChronicOIState()->currTreatmentNum;
+		//Due to the timing of treatment start within the simulation month, the first Chronic OI treatment stage is calculated differently depending on whether it is at the end of the month (LTFU and costs: threshold month excluded) or the beginning of the month (toxicity: threshold month included)
 		int stage = 1;
-		if((patient->getGeneralState()->monthNum - patient->getTBState()->monthOfEmpiricTreatmentStart + patient->getTBState()->previousEmpiricTreatmentDuration) < simContext->getTBInputs()->TBTreatments[treatNum].stage1Duration)
+		if((patient->getGeneralState()->monthNum - patient->getChronicOIState()->monthOfTreatmentStart + patient->getChronicOIState()->previousTreatmentDuration) < simContext->getChronicOIInputs()->chronicOITreatments[treatNum].stage1Duration)
 			stage = 0;
-		double cost = simContext->getTBInputs()->TBTreatments[treatNum].costMonthly[stage];
-		incrementCostsTBTreatment(cost, treatNum);
+		double cost = simContext->getChronicOIInputs()->chronicOITreatments[treatNum].costMonthly[stage];
+		incrementCostsChronicOITreatment(cost, treatNum);
 	}
 
 	/** Increment costs of mortality in the month of death */
@@ -174,6 +183,14 @@ void EndMonthUpdater::performMonthlyUpdates() {
 			}
 			else{
 				incrementCostsDeath(simContext->getTBInputs()->costTBDeathPeds[pedsCostAgeCat], 1.0);
+			}
+		}
+		else if(causeOfDeath == SimContext::DTH_CHRONIC_OI){
+			if(pedsCostAgeCat == SimContext::PEDS_COST_AGE_ADULT){
+				incrementCostsDeath(simContext->getChronicOIInputs()->costChronicOIDeath, 1.0);
+			}
+			else{
+				incrementCostsDeath(simContext->getChronicOIInputs()->costChronicOIDeathPeds[pedsCostAgeCat], 1.0);
 			}
 		}
 		else if (causeOfDeath == SimContext::DTH_HIV) {
@@ -260,6 +277,12 @@ void EndMonthUpdater::performMonthlyUpdates() {
 		if((patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_PULM) || (patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_EXTRAPULM)){
 			accumulateQOLModifier(simContext->getTBInputs()->QOLModActiveTB);
 		}
+		if(patient->getChronicOIState()->currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_LATENT){
+			accumulateQOLModifier(simContext->getChronicOIInputs()->QOLModLatentChronicOI);
+		}
+		else if(patient->getChronicOIState()->currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE){
+			accumulateQOLModifier(simContext->getChronicOIInputs()->QOLModActiveChronicOI);
+		}
 		/** Accumulate PrEP QoL modifier if applicable */
 		if(simContext->getHIVTestInputs()->enableHIVTesting && simContext->getHIVTestInputs()->enablePrEP && patient->getMonitoringState()->hasPrEP){
             SimContext::HIV_BEHAV risk = patient->getMonitoringState()->isHighRiskForHIV?SimContext::HIV_BEHAV_HI:SimContext::HIV_BEHAV_LO;
@@ -293,6 +316,9 @@ void EndMonthUpdater::performMonthlyUpdates() {
 		}
 		else if(causeOfDeath == SimContext::DTH_ACTIVE_TB){
 			accumulateQOLModifier(simContext->getTBInputs()->QOLModDeathActiveTB);
+		}
+		else if(causeOfDeath == SimContext::DTH_CHRONIC_OI){
+			accumulateQOLModifier(simContext->getChronicOIInputs()->QOLModDeathActiveChronicOI);
 		}
 		else if ((causeOfDeath >= SimContext::DTH_CHRM_1) && (causeOfDeath < SimContext::DTH_CHRM_1 + SimContext::CHRM_NUM)) {
 			accumulateQOLModifier(simContext->getCHRMsInputs()->QOLModDeathCHRMs[causeOfDeath - SimContext::DTH_CHRM_1]);
@@ -342,6 +368,8 @@ void EndMonthUpdater::performMonthlyUpdates() {
 			tracer->printTrace(1, "  %d mth: ", patient->getGeneralState()->monthNum);
 			if (simContext->getTBInputs()->enableTB)
 				tracer->printTrace(1, "TB Symptoms: %s, ", patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SYMPTOMS]?"Yes":"No");
+			if (simContext->getChronicOIInputs()->enableChronicOI)
+				tracer->printTrace(1, "Chronic OI State: %s, Symptoms: %s, ", SimContext::CHRONIC_OI_STATE_STRS[patient->getChronicOIState()->currTrueChronicOIState], patient->getChronicOIState()->currChronicOISymptoms?"Yes":"No");
 
 			tracer->printTrace(1, "LM %1.2lf QA %1.2lf, $ %1.0lf;\n",
 				patient->getGeneralState()->LMsDiscounted, patient->getGeneralState()->qualityAdjustLMsDiscounted,

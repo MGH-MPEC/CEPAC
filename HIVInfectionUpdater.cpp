@@ -1284,7 +1284,7 @@ bool HIVInfectionUpdater::evaluatePedsHIVProphPolicy(const SimContext::EIDInputs
 	/** mother HIV+ with HVL known to be high at delivery - the HVL can only be known if the mother was on ART at delivery. Maternal HVL is not observed when off ART. */
 	if(patient->getPedsState()->motherOnARTInitially && !patient->getPedsState()->motherOnSuppressedARTInitially && patient->getPedsState()->motherSuppressionKnownInitially){
 		if (infantHIVProph.infantProphEligibilityMotherHVLHighDelivery != SimContext::NOT_APPL &&
-				patient->getPedsState()->motherLowHVLInitially == (bool) infantHIVProph.infantProphEligibilityMotherHVLHighDelivery)
+			patient->getPedsState()->motherLowHVLInitially == (bool) infantHIVProph.infantProphEligibilityMotherHVLHighDelivery)
 			return false;
 	}		
 
@@ -1301,8 +1301,8 @@ bool HIVInfectionUpdater::evaluatePedsHIVProphPolicy(const SimContext::EIDInputs
 	/** mother HIV+ with HVL known to be high - only if mother is on ART. Otherwise maternal HVL will not be observed. */
 	if(patient->getPedsState()->motherOnART && !patient->getPedsState()->motherOnSuppressedART && patient->getPedsState()->motherSuppressionKnown){
 		if (infantHIVProph.infantProphEligibilityMotherHVLHigh != SimContext::NOT_APPL &&
-				patient->getPedsState()->motherLowHVL == (bool) infantHIVProph.infantProphEligibilityMotherHVLHigh)
-			return false;
+			patient->getPedsState()->motherLowHVL == (bool) infantHIVProph.infantProphEligibilityMotherHVLHigh)
+		return false;
 	}		
 
 	return true;

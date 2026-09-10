@@ -382,11 +382,11 @@ public:
 		// number patients detected by gender, means of detection, and type of OI presenting
 		/** Number of detected patients stratified by gender */
 		int numDetectedGender[SimContext::GENDER_NUM];
-		/** Number of detected prevalent patients stratified by detection method */
+		/** Number of detected prevalent patients stratified by detection means */
 		int numDetectedPrevalentMeans[SimContext::HIV_DET_NUM];
-		/** Number of detected incident patients stratified by detection method */
+		/** Number of detected incident patients stratified by detection means */
 		int numDetectedIncidentMeans[SimContext::HIV_DET_NUM];
-		/** Number of linked cases stratified by link method */
+		/** Number of linked cases startified by link means*/
 		int numLinkedMeans[SimContext::HIV_DET_NUM];
 		/** Number of OI detected patients stratified by type of OI leading to detection */
 		int numDetectedByOIs[SimContext::OI_NUM];
@@ -459,7 +459,7 @@ public:
 		int numStopPrEPMaxAge;
 
 		//EID
-		/** number of EID test results stratified by type of test*/
+		/** Total number of EID test results stratified by type of test*/
 		int numEIDTestsGivenType[SimContext::EID_TEST_TYPE_NUM];
 		int numTruePositiveEIDTestResultsType[SimContext::EID_TEST_TYPE_NUM];
 		int numTrueNegativeEIDTestResultsType[SimContext::EID_TEST_TYPE_NUM];
@@ -878,6 +878,20 @@ public:
 		double costsTBProviderVisits[SimContext::COST_NUM_TYPES];
 		double costsTBMedicationVisits[SimContext::COST_NUM_TYPES];
 
+		/** Total Chronic OI costs (Discounted)*/
+		double costsChronicOITotal;
+		/** Costs of Chronic OI tests */
+		double costsChronicOITestsTotal;
+		double costsChronicOITests[SimContext::CHRONIC_OI_NUM_TESTS];
+		
+		/** costs of Chronic OI treatment */
+		double costsChronicOITreatment;
+		double costsChronicOITreatmentByLine[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		double costsChronicOITreatmentToxByLine[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Chronic OI Visit Costs */
+		double costsChronicOIProviderVisits[SimContext::COST_NUM_TYPES];
+		double costsChronicOIMedicationVisits[SimContext::COST_NUM_TYPES];
+
 		/** Total costs for clinic visits */
 		double costsClinicVisits;
 		/** Total PrEP costs */
@@ -952,6 +966,9 @@ public:
 		int numCuredAtTreatmentFinish[SimContext::TB_NUM_STRAINS][SimContext::TB_NUM_TREATMENTS];
 		/** Total number with increased resistance after stopping treatment stratified by true TB strain before increase x TB treatment number - XDR is included in declaration for convenience but should never be incremented or output*/
 		int numIncreaseResistanceAtTreatmentStop[SimContext::TB_NUM_STRAINS][SimContext::TB_NUM_TREATMENTS];
+		// Total number of times TB treatment failure is observed early, stratified by TB treatment line
+		int numEarlyObservedFailures[SimContext::TB_NUM_TREATMENTS];
+
 		// total number of infections and reinfections, stratified by TB strain and TB state
 		int numInfections[SimContext::TB_NUM_STATES][SimContext::TB_NUM_STRAINS];
 		/** Total number of reactivations from latent TB stratified by TB strain */
@@ -969,9 +986,9 @@ public:
 		/** Total number of deaths from active TB, stratified by TB strain */
 		int numDeaths[SimContext::TB_NUM_STRAINS];
 		// Total number of deaths from active TB in HIV-positive patients, stratified by TB strain
-		int numDeathsHIVPos[SimContext::TB_NUM_STRAINS];
+		int numTBDeathsHIVPos[SimContext::TB_NUM_STRAINS];
 		// Total number of deaths from active TB in HIV-negative patients, stratified by TB strain
-		int numDeathsHIVNeg[SimContext::TB_NUM_STRAINS];
+		int numTBDeathsHIVNeg[SimContext::TB_NUM_STRAINS];
 		/** Total number of minor toxicities stratified by treatment line */
 		int numTreatmentMinorToxicity[SimContext::TB_NUM_TREATMENTS];
 		/** Total number of major toxicities stratified by treatment line */
@@ -986,6 +1003,77 @@ public:
 		int numDSTTestResultsByTrueTBStrain[SimContext::TB_NUM_STRAINS][SimContext::TB_NUM_STRAINS];
 
 	}; /* end TBStats */
+
+	/** ChronicOIStats class contains stats about Chronic OI occurrences, treatments, and costs */
+	class ChronicOIStats {
+	public:
+		/** Total number in each Chronic OI state at entry */
+		int numInStateAtEntry[SimContext::CHRONIC_OI_NUM_STATES];
+		/** total number with each combination of unfavorable outcomes */
+		int numWithUnfavorableOutcome[2][2][2][2];
+
+		// number with various Chronic OI treatment effects, stratified by Chronic OI treatment number
+		/** Total number of times patients start each Chronic OI treatment regimen with each positive diagnosis type */
+		int numStartOnTreatment[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number who drop out of Chronic OI treatment stratified by Chronic OI treatment number and positive diagnosis type*/
+		int numDropoutTreatment[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number of times people had observed early Chronic OI treatment failure stratified by treatment line and diagnosis type */
+		int numObsvEarlyTreatFail[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number who transition from Active to Active Treatment Default Chronic OI state (i.e. are cured of Active Chronic OI despite dropping out of treatment) x Chronic OI treatment number */
+		int numTransitionsToActiveTreatmentDefault[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number who transition from Latent to Latent Treatment Default Chronic OI state (i.e. are cured of Latent Chronic OI despite dropping out of treatment) x Chronic OI treatment number */
+		int numTransitionsToLatentTreatmentDefault[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number who finish each Chronic OI treatment line stratified by diagnosis type */
+		int numFinishTreatment[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number who finish each Chronic OI treatment line successfully, including those who stop after self-cure */
+		int numSuccessfulTreatmentFinish[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number who transition from Active to Previously Treated Active Chronic OI state (i.e. are cured after successful treatment) x Chronic OI treatment number */
+		int numTransitionsToPrevTreatedActive[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number who transition from Latent to Previously Treated Latent Chronic OI state (i.e. are cured after successful treatment) x Chronic OI treatment number */
+		int numTransitionsToPrevTreatedLatent[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number with resistance after finishing treatment stratified by Chronic OI treatment number */
+		int numResistanceAfterTreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		int numInfectionsTotal[SimContext::CHRONIC_OI_NUM_STATES];
+		// total number of infections and reinfections, stratified by resistance and Chronic OI state
+		int numInfectionsByResistance[SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_RESIST_NUM];
+		// total number of patients with Chronic OI who have prophylaxis resistance
+		int numChronicOIProphResistance;
+		// total number of patients with Chronic Oi who have treatment resistance
+		int numChronicOITreatmentResistance;
+		// total number of cases of Active Chronic OI 
+		int numActiveCases;
+		// number of progressions to Active and reinfections from latent Chronic OI
+		/** Total number of progressions to Active from Latent Chronic OI */
+		int numProgressions;
+		/** total number of progressions to Active from Latent Chronic OI in patients with either type of drug resistance */
+		int numProgressionsWithDrugResistance;
+		// number of relapses from treated or default Chronic OI states to latent or active states
+		int numRelapses[SimContext::CHRONIC_OI_POS_NUM];
+		// overall total relapses
+		int numRelapsesTotal;
+		// total relapses with either type of drug resistance
+		int numRelapsesWithDrugResistance;
+		
+		/** Total number of self-cures from active Chronic OI */
+		int numChronicOISelfCures[SimContext::CHRONIC_OI_POS_NUM];
+		/** Total number of deaths from active Chronic OI */
+		int numActiveDeaths;
+		// Total number of deaths from active Chronic OI in HIV-positive patients
+		int numActiveDeathsHIVPos;
+		// Total number of deaths from active Chronic OI in HIV-negative patients
+		int numActiveDeathsHIVNeg;
+		
+		/** Total number of minor toxicities stratified by treatment line */
+		int numTreatmentMinorToxicity[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number of major toxicities stratified by treatment line */
+		int numTreatmentMajorToxicity[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		/** Total number of times patients transition from Latent Chronic OI to Uninfected after completing proph stratified by proph line */
+		int numTransitionsToUninfected[SimContext::CHRONIC_OI_NUM_PROPHS];
+		/** Total number of minor toxicities stratified by proph line */
+		int numProphMinorToxicity[SimContext::CHRONIC_OI_NUM_PROPHS];
+		/** Total number of major toxicities stratified by proph line */
+		int numProphMajorToxicity[SimContext::CHRONIC_OI_NUM_PROPHS];
+	}; /* end ChronicOIStats */
 
 	/** LTFUStats contains stats about patient loss to follow up and return to care */
 	class LTFUStats {
@@ -1457,7 +1545,6 @@ public:
 		// Number deaths with unfavorable outcome */
 		int numDeathsTBUnfavorableOutcome[2][2][2][2];
 
-
 		//number on succesful tb treatment(real and empiric) stratified by Treatment line
 		int numOnSuccessfulTBTreatment[SimContext::TB_NUM_TREATMENTS];
 		int numOnSuccessfulTBTreatmentPulm[SimContext::TB_NUM_TREATMENTS];
@@ -1483,6 +1570,91 @@ public:
 		int numDeathsTBLTFUHIVPositive[SimContext::CD4_NUM_STRATA];
 		int numDeathsTBWhileFailedTBTreatment;
 		int numAllDeathsWhileFailedTBTreatment;
+
+		/** number alive stratified by Chronic OI state */
+		int numAliveChronicOI[SimContext::CHRONIC_OI_NUM_STATES];
+		/** number alive HIV+ stratified by Chronic OI status and CD4 */
+		int numAliveChronicOIHIVPos[SimContext::CD4_NUM_STRATA][SimContext::CHRONIC_OI_NUM_STATES];
+		/** number alive HIV negative stratified by Chronic OI state */
+		int numAliveChronicOIHIVNeg[SimContext::CHRONIC_OI_NUM_STATES];
+		/** number HIV- alive with Chronic OI symptoms */
+		int numHIVNegChronicOISymptoms;
+		/** number alive HIV+ with Chronic OI symptoms stratified by hiv status and CD4 - HIVneg care state is included in the table for simplicity but will not be incremented or output */
+		int numHIVPosChronicOISymptoms[SimContext::CD4_NUM_STRATA][SimContext::HIV_CARE_NUM];
+		/** number alive in each Chronic OI diagnostic state by true Chronic OI state */
+		int numAliveChronicOIDiagState[SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_DIAG_STATE_NUM];
+
+		/** number LTFU from Chronic OI care */
+		int numChronicOILTFU;
+		/** number who went LTFU from Chronic OI care this month stratified by true Chronic OI State */
+		int numNewChronicOILTFU[SimContext::CHRONIC_OI_NUM_STATES];
+
+		/** number on Chronic OI proph this month by proph line and true Chronic OI state */
+		int numOnChronicOIProph[SimContext::CHRONIC_OI_NUM_PROPHS][SimContext::CHRONIC_OI_NUM_STATES];
+		/** number who completed the full duration on Chronic OI proph this month by proph line and true Chronic OI state*/
+		int numFinishedChronicOIProph[SimContext::CHRONIC_OI_NUM_PROPHS][SimContext::CHRONIC_OI_NUM_STATES];
+		/** number who transitioned from Latent Chronic OI to Uninfected this time period after completing Chronic OI proph with no changes in Chronic OI state */
+		int numLatentChronicOIToUninfected[SimContext::CHRONIC_OI_NUM_PROPHS];
+		/** number on Chronic OI treatment by treat line*/
+		int numOnChronicOITreatmentType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		
+		/** number infected with Chronic OI who have proph resistance*/
+		int numProphResistance;
+		/** number infected with Chronic OI who have treatment drug resistance*/
+		int numTreatmentResistance;
+		// total number of infections and reinfections this time period, stratified by Chronic OI state
+		int numChronicOIInfectionsTotal[SimContext::CHRONIC_OI_NUM_STATES];
+		// total number of infections and reinfections this time period, stratified by Chronic OI state and Chronic OI drug resistance 
+		int numChronicOIInfectionsByResistance[SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_RESIST_NUM];
+		// number of relapses from treated or default Chronic OI states this time period, total and stratified by active or latent
+		int numChronicOIRelapsesTotal;
+		int numChronicOIRelapsesToLatent;
+		int numChronicOIRelapsesFromActive[SimContext::CHRONIC_OI_POS_NUM];
+	
+		// number of progressions from latent to active Chronic OI this time period, stratified by HIV status and in total 
+		int numChronicOIProgressionsHIVNeg;
+		int numChronicOIProgressionsHIVPos[SimContext::CD4_NUM_STRATA];
+		int numChronicOIProgressions;
+
+		// Number of Chronic OI test results by Test num, Chronic OI state, and result
+		int numChronicOITestResults[SimContext::CHRONIC_OI_NUM_TESTS][SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_TEST_RESULT_NUM];
+		// Number of final Chronic OI diagnostic chain results by Chronic OI state and result
+		int numChronicOIDiagnosticResults[SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_DIAG_STATE_NUM];
+		double chronicOITestingCosts;
+		// Number alive with unfavorabe Chronic OI outcome */
+		int numChronicOIUnfavorableOutcome[2][2][2][2];
+		// Number deaths with unfavorable outcome */
+		int numDeathsChronicOIUnfavorableOutcome[2][2][2][2];
+
+		//number on succesful Chronic OI treatment stratified by Treatment line and diagnosis type
+		int numOnSuccessfulChronicOITreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		int numOnSuccessfulChronicOITreatmentType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		//number on failed Chronic OI treatment stratified by Treatment line and by true state
+		int numOnFailedChronicOITreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		int numOnFailedChronicOITreatmentType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		//number with observed early Chronic OI treatment failure stratified by treatment line and diagnosis type
+		int numObsvEarlyChronicOITreatFail[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		int numObsvEarlyChronicOITreatFailType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
+
+		//number that transition to treatment default states after going LTFU from Chronic OI treatment stratified by Treatment line
+		int numDefaultChronicOITreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		int numDefaultChronicOITreatmentActive[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		int numDefaultChronicOITreatmentLatent[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		// number who "drop out" of treatment (stop for any reason before completing the full duration) this time period stratified by treatment line
+		int numDropoutChronicOITreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		// number who drop out of Chronic OI treatment this time period stratified by diagnosis type and treatment line
+		int numDropoutChronicOITreatmentType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
+		double costsChronicOICare[SimContext::CHRONIC_OI_DIAG_POS_NUM];
+		double costsUntreatedChronicOI[SimContext::CHRONIC_OI_POS_NUM];
+
+		//Chronic OI Deaths
+		int numDeathsChronicOI;
+		int numDeathsChronicOIHIVNegative;
+		int numDeathsChronicOIHIVPositive[SimContext::CD4_NUM_STRATA];
+		int numDeathsChronicOILTFUHIVNegative;
+		int numDeathsChronicOILTFUHIVPositive[SimContext::CD4_NUM_STRATA];
+		int numDeathsChronicOIWhileFailedChronicOITreatment;
+		int numAllDeathsWhileFailedChronicOITreatment;
 
 		/** number alive at this time with CHRMs**/
 		int numAliveWithCHRMs;
@@ -1836,6 +2008,8 @@ public:
 		double totalMonthlyCohortCosts;
 		/** Monthly TB costs total */
 		double totalMonthlyTBCohortCosts;
+		/** Monthly Chronic OI costs total */
+		double totalMonthlyChronicOICohortCosts;
 		/** Total discounted costs stratified by cost type */
 		double totalMonthlyCohortCostsType[SimContext::COST_NUM_TYPES];
 		/** costs of prophylaxis, stratified by OI type x proph line */
@@ -1927,6 +2101,7 @@ public:
 	const OverallSurvival *getOverallSurvival();
 	const OverallCosts *getOverallCosts();
 	const TBStats *getTBStats();
+	const ChronicOIStats *getChronicOIStats();
 	const LTFUStats *getLTFUStats();
 	const ProphStats *getProphStats();
 	const ARTStats *getARTStats();
@@ -1972,6 +2147,8 @@ private:
 	/** Statistics subclass object */
 	TBStats tbStats;
 	/** Statistics subclass object */
+	ChronicOIStats chronicOIStats;
+	/** Statistics subclass object */
 	LTFUStats ltfuStats;
 	/** Statistics subclass object */
 	ProphStats prophStats;
@@ -1997,6 +2174,7 @@ private:
 	void initOverallSurvival();
 	void initOverallCosts();
 	void initTBStats();
+	void initChronicOIStats();
 	void initLTFUStats();
 	void initProphStats();
 	void initARTStats();
@@ -2014,6 +2192,7 @@ private:
 	void finalizeOverallSurvival();
 	void finalizeOverallCosts();
 	void finalizeTBStats();
+	void finalizeChronicOIStats();
 	void finalizeLTFUStats();
 	void finalizeProphStats();
 	void finalizeARTStats();
@@ -2030,6 +2209,7 @@ private:
 	void writeOverallSurvival();
 	void writeOverallCosts();
 	void writeTBStats();
+	void writeChronicOIStats();
 	void writeLTFUStats();
 	void writeProphStats();
 	void writeARTStats();
@@ -2086,6 +2266,11 @@ inline const RunStats::OverallCosts *RunStats::getOverallCosts() {
 /** \brief getTBStats returns a const pointer to the TBStats object */
 inline const RunStats::TBStats *RunStats::getTBStats() {
 	return &tbStats;
+}
+
+/** \brief getChronicOIStats returns a const pointer to the ChronicOIStats object */
+inline const RunStats::ChronicOIStats *RunStats::getChronicOIStats() {
+	return &chronicOIStats;
 }
 
 /** \brief getLTFUStats returns a const pointer to the LTFUStats object */

@@ -64,6 +64,12 @@ protected:
 	void setInitialTBTreatmentState();
 	/* countInitialTBState counts the TB state/strain at entry -- only should be called after these have been set! */
 	void countInitialTBState();
+	/* setInitialChronicOIProphState sets the initial Chronic OI proph state to not be on any Chronic OI prophs */
+	void setInitialChronicOIProphState();
+	/* setInitialChronicOITreatmentState sets the initial Chronic OI treatment state to not be on Chronic OI treatment */
+	void setInitialChronicOITreatmentState();
+	/* countInitialChronicOIState counts the Chronic OI state/strain at entry -- only should be called after these have been set! */
+	void countInitialChronicOIState();
 	/* incrementMonth updates the simulation month number and patient age */
 	void incrementMonth();
 	/* incrementDiscountFactor adjusts the discounting factor */
@@ -288,6 +294,8 @@ protected:
 	// TB-related
 	/* setTBDiseaseState updates the TB disease state */
 	void setTBDiseaseState(SimContext::TB_STATE newTBState, bool isInfection, SimContext::TB_INFECT infectType, SimContext::TB_STATE previousState);
+	/* setMortMultEffHorizon flags Active TB patients as having stopped treatment early and  sets the month of mortality multiplier stop to the specified month number   */
+	void setMortMultEffHorizon(int monthNum);
 	/* setTBResistanceStrain updates the TB disease drug resistance */
 	void setTBResistanceStrain(SimContext::TB_STRAIN newTBStrain);
 	/* setObservedTBResistanceStrain updates the observed TB disease drug resistance strain */
@@ -303,10 +311,12 @@ protected:
 	void setTBCareState(SimContext::TB_CARE newTBCareState);
 	/* setTBTestResult sets the test result for a TB test */
 	void setTBTestResult(SimContext::TB_DIAG_STATUS result, int testIndex);
+	/* rollToStartEmpiric rolls for whether the patient will link to TB Care and start Empiric treatment after it is offered. */
+	void rollToStartEmpiric();
 	/* startTBTesting sets the index of the current test to the beginning, identifies the next test (if any), and initalizes all test results and pickup times to none */
 	void startTBTesting();
 	/* resetTBTesting sets the index of the current test to N/A, and the next test to the first test (or to N/A if none is available) and removes all results */
-	void resetTBTesting(bool removeObsvStrain = true, bool removePendingDSTResult = true, bool isInit = false);
+	void resetTBTesting(bool removePendingDSTResult = true, bool isInit = false);
 	/* setCurrTBTestIndex sets the index of the current TB test in the chain the patient is on. -1 if they are not on a test*/
 	void setCurrTBTestIndex(int index);
 	/* setNextTBTestIndex sets the index of the next TB test in the chain the patient is on. -1 if no next test*/
@@ -324,6 +334,8 @@ protected:
 
 	/* performTBDiagnosis determines whether a patient is diagnosed with TB, either automatically at model start or by interpreting results at the end of the testing chain, and manages linkage to TB care */
 	void performTBDiagnosis(int currIndex, bool atInit = false);
+	/* screenForHIVwithTB does HIV detection updates confirming the patient will be in care for at least one regimen */
+	void screenForHIVwithTB();
 
 	/* setTBProphEligibility sets whether the patient is eligible for TB Proph */
 	void setTBProphEligibility(bool isEligible, bool hasRolledEligibility);
@@ -339,38 +351,115 @@ protected:
 	void unscheduleNextTBProph();
 	/* setTBProphToxicity records the TB proph toxicity */
 	void setTBProphToxicity(bool isMajor);
-	/* startNextTBTreatment updates the patient state and statistics to begin the next TB treatment */
+	/* startNextTBTreatment updates the patient state and statistics to begin the next TB treatment (empiric or regular) */
 	void startNextTBTreatment();
-	/* stopCurrTBTreatment updates the patient state and statistics to stop the current TB treatment */
-	void stopCurrTBTreatment(bool isFinished, bool isCured);
-	/* startNextTBEmpiricTreatment updates the patient state and statistics to begin the next empiric TB treatment */
-	void startEmpiricTBTreatment(int treatNum, int previousDuration = 0);
-	/* stopEmpiricTBTreatment updates the patient state and statistics to stop the empiric TB treatment */
-	void stopEmpiricTBTreatment(bool isFinished = false, bool isCured = false);
-	/* transitionEmpiricToRealTreatment handles the change when patient links to TB care if they are on empiric TB treatment */
+	/* stopCurrTBTreatment updates the patient state and statistics to stop the current TB treatment (empiric or regular) */
+	void stopCurrTBTreatment(bool isFinished = false, bool isCured = false);
+	/* setEarlyObservedFailure increments overall outputs when TB treatment failure is observed early*/
+	void setEarlyObservedFailure(int treatNum);
+	/* transitionEmpiricToRealTreatment updates treatment state when patient gets a positive final diagnosis while on Empiric TB treatment */
 	void transitionEmpiricToRealTreatment();
-	/* scheduleNextTBTreatment updates the patient's next scheduled TB treatment after events such as TB RTC and returning DST results */
-	void scheduleNextTBTreatment(int treatNum, int monthStart, bool isRepeat = false, int previousDuration = 0, bool hasResult = false);
-	/* unscheduleNextTBTreatment removes the next scheduled start of TB treatment */
-	void unscheduleNextTBTreatment();
+	/* setNextTBTreatment sets up the patient's next TB treatment; includes details such as regimen repeats and transferring durations after returning DST results */
+	void setNextTBTreatment(int treatNum, bool isRepeat = false, int previousDuration = 0, bool hasResult = false);
 	/* increaseTBDrugResistance updates the patient state and stats for an increase in TB drug resistance */
 	void increaseTBDrugResistance(bool fromTreatment);
 	/* setTBTreatmentToxicity records the TB treatment toxicity */
-	void setTBTreatmentToxicity(bool isMajor, int treatNum);
-	/* setHadTBTreatmentMajorTox records whether the patient ever had major tox while on empiric or non-empiric TB treatment*/
-	void setHadTBTreatmentMajorTox(bool hadMajor);
+	void setTBTreatmentToxicity(bool isMajor, int treatNum, int nextLine =  SimContext::NOT_APPL);
 	/* setTBLTFU handles the patient being LTFU to TB care */
 	void setTBLTFU();
-	/* checkForTreatmentDefault handles the transition from active state to treatment default */
-	void checkForTreatmentDefault();
+	/* checkForTBTreatmentDefault handles the transition from active state to treatment default */
+	void checkForTBTreatmentDefault();
 	/* setTBRTC handles the patient Returning to TB care*/
 	void setTBRTC(bool maxMonthsExceded = false);
 	/* getTimeCatTBRTC gets the bucket of time that the patient has been lost to TB Care */
 	int getTimeCatTBRTC(int timeSinceLost);
+	/* getTimeOnTBTreat calculates time spent on the current round of TB treatment, including durations carried over from previous regimens */
+	int getTimeOnTBTreat();
+	/* getTBTreatmentLine draws for an initial TB treatment line based on observed strain and treatment history. Returns -1 if no treatment available due to maj tox hist*/
+	int getTBTreatmentLine(SimContext::TB_STRAIN obsvStrain, bool treatHist);
+	/* getAlternateTBTxLine checks for an alternate non-Empiric treatment option for someone who is ineligible for a line due to major tox. Returns -1 if no alternatives are available */
+	int getAlternateTBTxLine(int treatNum, int currTreatNum);
 	/*  setTBSelfCure handles TB self-cure*/
 	void setTBSelfCure(bool isSelfCured);
 	/* setTBInitPolicyIntervalEligible sets eligibility for interval-based TB testing initiation policy */
 	void setTBInitPolicyIntervalEligible(bool isEligible);
+
+	/* setChronicOIDiseaseState updates the chronic OI disease state */
+	void setChronicOIDiseaseState(SimContext::CHRONIC_OI_STATE newChronicOIState, bool isInfection, SimContext::CHRONIC_OI_INFECT infectType, SimContext::CHRONIC_OI_STATE prevChronicOIState);
+	/* setChronicOIDiagnosticState updates the type of the patient's most recent positive Chronic OI diagnosis, if any */
+	void setChronicOIDiagnosticState(SimContext::CHRONIC_OI_DIAG_STATE diagnosticState);
+	/* setChronicOICureState updates how much treatment the patient has benefited from in their current chronic OI disease state */
+	void setChronicOICureState(SimContext::CHRONIC_OI_CURE amountCured);
+	/* setChronicOIProphResistance updates whether the patient has resistance to Chronic OI proph */
+	void setChronicOIProphResistance(bool hasResistance);
+	/* setChronicOITreatmentRresistance updates whether the patient has resistance to Chronic OI treatment */
+	void setChronicOITreatmentResistance(bool hasResistance, bool fromTreatment = true);
+	/* setChronicOIUnfavorableOutcome sets unfavorable outcome flag for chronic OI */
+	void setChronicOIUnfavorableOutcome(SimContext::CHRONIC_OI_UNFAVORABLE outcome);
+	/* setChronicOIEarlyFailure updates statistics when chronic OI treatment failure is observed before regimen finish */
+	void setChronicOIEarlyFailure(int treatNum);
+	/* setChronicOISymptoms updates whether the patient has symptoms */
+	void setChronicOISymptoms(bool hasSymptoms, bool setStartMonth = false);
+	/* setChronicOICareState updates the chronic OI care state */
+	void setChronicOICareState(SimContext::CHRONIC_OI_CARE newChronicOICareState);
+	/* setChronicOITestResult sets the test result for a chronic OI test */
+	void setChronicOITestResult(SimContext::CHRONIC_OI_TEST_RESULT result, int testIndex);
+	/* setInitialChronicOIScreeningState sets the patient's initial Chronic OI diagnostic state and whether any tests are available */
+	void setInitialChronicOIScreeningState(bool testAvailable);
+	/* setMonthOfDiagnosticInit sets the month number of intiaiting diagnostics */
+	void setMonthOfDiagnosticInit();
+	/* resetChronicOITesting resetChronicOITesting initializes Chronic OI diagnostics at model start and resets them as needed during the run, removing all results */
+	void resetChronicOITesting(bool isInit = false);
+	/* setCurrChronicOITestIndex sets the index of the current chronic OI test in the chain the patient is on. -1 if they are not on a test*/
+	void setCurrChronicOITestIndex(int index);
+	/* performChronicOITest performs a Chronic OI test*/
+	void performChronicOITest(int testNum);
+	/* scheduleChronicOITestResultPickup adds a pending result of a chronic OI test to be picked up.*/
+	void setChronicOITestResultPickup(bool hasResult, int testNum, bool willPickupResult, SimContext::CHRONIC_OI_TEST_RESULT result, int monthOfPickup, bool resetTests);
+	/* updateChronicOIDiagnosticResults updates the statistics for final diagnostic chronic OI results*/
+	void updateChronicOIDiagnosticResults(SimContext::CHRONIC_OI_DIAG_STATE result);
+
+	/* performChronicOIDiagnosis finishes chronic OI testing chain and rolls for linkage to chronic OI care */
+	void performChronicOIDiagnosis(int currIndex, bool hasObservedSymptoms, bool isProvisional = false);
+
+	/* setChronicOIProphEligibility sets whether the patient is eligibile for chronic OI Proph */
+	void setChronicOIProphEligibility(bool isEligible, bool hasRolledEligibility);
+	/* startNextChronicOIProph updates state to beginning using next chronic OI proph */
+	void startNextChronicOIProph();
+	/* stopCurrProph updates state to stop using current chronic OI proph, and if the proph line is completed updates patient state and statistics */
+	void stopCurrChronicOIProph(bool isFinished = false);
+	/* setNextChronicOIProph updates proph num to be used next for chronic OI */
+	void setNextChronicOIProph(bool hasNext, int prophIndex, int prophNum);
+	/* scheduleNextChronicOIProph updates the time lag for scheduling the next chronic OI proph */
+	void scheduleNextChronicOIProph(int monthStart);
+	/* unscheduleNextChronicOIProph removes the next scheduled start of chronic OI proph */
+	void unscheduleNextChronicOIProph();
+	/* setChronicOIProphToxicity records the chronic OI proph toxicity */
+	void setChronicOIProphToxicity(bool isMajor);
+	/* startNextChronicOITreatment updates the patient state and statistics to begin the next chronic OI treatment */
+	void startNextChronicOITreatment();
+	/* stopCurrChronicOITreatment updates the patient state and statistics to stop the current chronic OI treatment */
+	void stopCurrChronicOITreatment(bool isFinished, bool isCured);
+	/* scheduleNextChronicOITreatment updates the patient's next scheduled chronic OI treatment and lag time to start */
+	void scheduleNextChronicOITreatment(int treatNum, int monthStart, bool isInitial = false, bool isRepeat = false, int previousDuration = 0);
+	/* unscheduleNextChronicOITreatment removes the next scheduled start of chronic OI treatment */
+	void unscheduleNextChronicOITreatment();
+	/* performChronicOITreatEfficacyUpdates updates the efficacy of the patient's current Chronic OI Treatment */
+	void performChronicOITreatEfficacyUpdates();
+	/* setChronicOITreatmentToxicity updates state and statistics after chronic OI treatment toxicity */
+	void setChronicOITreatmentToxicity(bool isMajor, int treatNum);
+	/* setChronicOILTFU handles the patient being LTFU from chronic OI care */
+	void setChronicOILTFU();
+	/* checkForChronicOITreatmentDefault handles the transition from active chronic OI state to treatment default */
+	void checkForChronicOITreatmentDefault();
+	/* setChronicOIRTC handles the patient Returning to chronic OI care*/
+	void setChronicOIRTC(bool maxMonthsExceded = false);
+	/* getTimeCatChronicOIRTC gets the bucket of time that the patient has been lost to chronic OI Care */
+	int getTimeCatChronicOIRTC(int timeSinceLost);
+	/*  setChronicOISelfCure handles chronic OI self-cure*/
+	void setChronicOISelfCure(SimContext::CHRONIC_OI_STATE chronicOIState);
+	/* setChronicOIInitPolicyIntervalEligible sets eligibility for interval-based chronic OI testing initiation policy */
+	void setChronicOIInitPolicyIntervalEligible(bool isEligible);
 
 	/* setTrueCHRMsState updates the patients state for occurrence of CHRMs diseases */
 	void setTrueCHRMsState(int chrmNum, bool hasCHRM, bool isInitial = false, int monthsStart = 0);
@@ -474,10 +563,21 @@ protected:
     /* incrementCostsTBMedVisit adds cost of a TB Medication Pick-Up  visit to patient's total */
     void incrementCostsTBMedVisit(const double *costArray, double percent, double multiplier = 1.0);
 
+	/* incrementCostsChronicOIProph adds a Chronic OI proph cost to patients total */
+	void incrementCostsChronicOIProph(int prophNum, double cost);
+	/* incrementCostsChronicOITreatment adds a Chronic OI treatment cost to patients total */
+	void incrementCostsChronicOITreatment(double treatCost, int treatmentNum);
+	/* incrementCostsChronicOITest adds a Chronic OI test cost to patients total */
+	void incrementCostsChronicOITest(double testCost, int testNum);
+	/* incrementCostsChronicOIProviderVisit adds cost of Chronic OI provider or medicine pick-up visit to patient's total */
+    void incrementCostsChronicOIClinicVisit(const double *costArray, bool isProviderVisit, double percent, double multiplier = 1.0);
+
 	/* incrementCostsToxicity adds a toxicity cost to the patients total */
 	void incrementCostsToxicity(double cost);
 	/* incrementCostsTBToxicity adds a TB toxicity cost to the patients total */
 	void incrementCostsTBToxicity(double cost, int treatmentNum = -1);
+	/* incrementCostsChronicOIToxicity adds a chronic OI toxicity cost to the patients total */
+	void incrementCostsChronicOIToxicity(double cost, int treatmentNum = -1);
 	/*incrementCostsChrms adds a CHRMs cost to the patients total*/
 	void incrementCostsCHRMs(SimContext::CHRM_TYPE CHRMType,double cost);
 	/* incrementCostsRoutineCare adds a routine care cost to the patients total costs,*/
@@ -488,6 +588,8 @@ protected:
 	void incrementCostsAcuteOITreatment(const double *costArray, double multiplier = 1.0);
 	/* incrementCostsAcuteOIUntreated adds a cost of an untreated acute OI to the patients total costs,*/
 	void incrementCostsAcuteOIUntreated(const double *costArray, double multiplier = 1.0);
+	/* incrementCostsChronicOIUntreated adds a cost of untreated latent or active Chronic OIs to cost totals and does detailed costs for active Chronic OI*/
+	void incrementCostsChronicOIUntreated(const double *costArray, SimContext::CHRONIC_OI_POS chronicOIPosState, double multiplier = 1.0);
 	/* incrementCostsDeath adds a Death cost to the patients total costs,*/
 	void incrementCostsDeath(const double *costArray, double percent, double multiplier = 1.0);
 	/* incrementCostsMisc adds a miscellaneous cost to the patients total costs,
@@ -538,6 +640,8 @@ protected:
 	int getAgeCategoryCost(int ageMonths);
 	/* getAgeCategoryTBInfection returns the TB Infection age category for the given age */
 	int getAgeCategoryTBInfection(int ageMonths);
+	/* getAgeCategoryChronicOIInfection returns the Chronic OI Infection age category for the given age */
+	int getAgeCategoryChronicOIInfection(int ageMonths);
 	/* getAgeCategoryTransmRisk returns the age category for transmission risk group distribution */
 	int getAgeCategoryTransmRisk(int ageMonths);
 	/* getAgeCategoryLinkageStats returns the age category used for displaying age at linkage in the cost stats */
@@ -585,5 +689,6 @@ private:
 	void incrementCostsCommon(const double *costArray, double percent , double multiplier = 1.0);
 	void incrementCostsTBCommon(double cost, double percent);
 	void incrementCostsTBCommon(const double *costArray, double percent , double multiplier = 1.0);
-
+	void incrementCostsChronicOICommon(double cost, double percent);
+	void incrementCostsChronicOICommon(const double *costArray, double percent, double multiplier = 1.0);
 };

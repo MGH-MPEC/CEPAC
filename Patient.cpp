@@ -27,6 +27,7 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 		chrmsUpdater(this),
 		drugToxicityUpdater(this),
 		tbDiseaseUpdater(this),
+		chronicOIUpdater(this),
 		acuteOIUpdater(this),
 		mortalityUpdater(this),
 		cd4HVLUpdater(this),
@@ -37,6 +38,7 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 		hvlTestUpdater(this),
 		clinicVisitUpdater(this),
 		tbClinicalUpdater(this),
+		chronicOIClinicalUpdater(this),
 		endMonthUpdater(this)
 {
 	//Determine if Age and Gender and Incident Case status are input defined rather than drawn from a distribution
@@ -54,6 +56,10 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 	this->tbState.hasTrueHistoryTB = false;
 	this->tbState.observedHistActiveTBAtEntry = false;
 	this->tbState.hadProph = false;
+	this->chronicOIState.hasTrueHistoryChronicOI = false;
+	this->chronicOIState.hasObservedHistChronicOI = false;
+	this->chronicOIState.observedHistChronicOIAtEntry = false;
+	this->chronicOIState.hadProph = false;
 	this->diseaseState.hasDrawnPatientSpecificCD4Decline = false;
 	this->monitoringState.hasScheduledCD4Test = false;
 	this->monitoringState.hasScheduledHVLTest = false;
@@ -70,6 +76,7 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 	chrmsUpdater.performInitialUpdates();
 	drugToxicityUpdater.performInitialUpdates();
 	tbDiseaseUpdater.performInitialUpdates();
+	chronicOIUpdater.performInitialUpdates();
 	acuteOIUpdater.performInitialUpdates();
 	mortalityUpdater.performInitialUpdates();
 	cd4HVLUpdater.performInitialUpdates();
@@ -80,6 +87,7 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 	hvlTestUpdater.performInitialUpdates();
 	clinicVisitUpdater.performInitialUpdates();
 	tbClinicalUpdater.performInitialUpdates();
+	chronicOIClinicalUpdater.performInitialUpdates();
 	endMonthUpdater.performInitialUpdates();
 }
 
@@ -108,6 +116,7 @@ void Patient::simulateMonth() {
 	}
 
 	tbDiseaseUpdater.performMonthlyUpdates();
+	chronicOIUpdater.performMonthlyUpdates();
 	mortalityUpdater.performMonthlyUpdates();
 
 	if (!diseaseState.isAlive) {
@@ -131,6 +140,7 @@ void Patient::simulateMonth() {
 		clinicVisitUpdater.performMonthlyUpdates();
 	}
 	tbClinicalUpdater.performMonthlyUpdates();
+	chronicOIClinicalUpdater.performMonthlyUpdates();
 	endMonthUpdater.performMonthlyUpdates();
 
 } /* end SimulateMonth */
