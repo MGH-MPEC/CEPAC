@@ -23,8 +23,13 @@ void DrugEfficacyUpdater::performInitialUpdates() {
  * - If on any (non-TB) OI prophs, calls DrugEfficacyUpdater::performProphEfficacyUpdates
  **/
 void DrugEfficacyUpdater::performMonthlyUpdates() {
-	if (patient->getARTState()->isOnART)
+	if (patient->getARTState()->isOnART){
 		performARTEfficacyUpdates();
+	}
+	// Once ART 1 is started, PrEP efficacy stops. Any additional ART 1 resistance will come from ART failure rather than the PrEP failure to prevent HIV
+	else if (patient->getPrEPState()->hasEffectivePrEP && patient->getPrEPState()->responseFactorPrEP[SimContext::PREP_OUTCOME_RESIST] > 0){
+		incrementMonthsUnsuccessfulPrEP();
+	}
 	if (patient->getARTState()->overallCD4Envelope.isActive ||
 		patient->getARTState()->overallCD4PercentageEnvelope.isActive)
 			performARTEnvelopeEfficacyUpdates();

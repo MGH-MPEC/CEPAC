@@ -14,6 +14,9 @@ DrugToxicityUpdater::~DrugToxicityUpdater(void) {
 void DrugToxicityUpdater::performInitialUpdates() {
 	/** Calls the parent function to perform general updates and initialization */
 	StateUpdater::performInitialUpdates();
+
+	setHadTBTreatmentMajorTox(false);
+	setInitialHBVRegimenToxicityState();	
 } /* end performInitialUpdates */
 
 /** \brief performMonthlyUpdates perform all of the state and statistics updates for a simulated month
@@ -23,6 +26,7 @@ void DrugToxicityUpdater::performInitialUpdates() {
  * 	- DrugToxicityUpdater::performProphToxicityUpdates()
  * 	- DrugToxicityUpdater::performTBProphToxicityUpdates()
  * 	- DrugToxicityUpdater::performTBTreatmentToxicityUpdates()
+ *  - DrugToxicityUpdater::performHBVTreatmentToxicityUpdates()
  **/
 void DrugToxicityUpdater::performMonthlyUpdates() {
 	if (patient->getDiseaseState()->infectedHIVState != SimContext::HIV_INF_NEG){
@@ -35,14 +39,11 @@ void DrugToxicityUpdater::performMonthlyUpdates() {
 	if (simContext->getTBInputs()->enableTB){
 		if (patient->getTBState()->isOnProph)
 			performTBProphToxicityUpdates();
-		if (patient->getTBState()->isOnTreatment || patient->getTBState()->isOnEmpiricTreatment)
-			performTBTreatmentToxicityUpdates();
+
+		performTBTreatmentToxicityUpdates();
 	}
-	if (simContext->getChronicOIInputs()->enableChronicOI){
-		if (patient->getChronicOIState()->isOnProph)
-			performChronicOIProphToxicityUpdates();
-		if (patient->getChronicOIState()->isOnTreatment)
-			performChronicOITreatmentToxicityUpdates();
+	if(simContext->getHBVInputs()->enableHBV){
+		performHBVTreatmentToxicityUpdates();
 	}
 
 } /* end performMonthlyUpdates */
@@ -337,14 +338,28 @@ void DrugToxicityUpdater::performTBProphToxicityUpdates() {
 
 /** \brief performTBTreatmentToxicityUpdates handles all toxicity updates for TB treatment */
 void DrugToxicityUpdater::performTBTreatmentToxicityUpdates() {
-	int treatNum = patient->getTBState()->currTreatmentNum;
-	SimContext::TBInputs::TBTreatment tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
-
-	//Due to the timing of treatment start within the simulation month, the first TB treatment stage is calculated differently depending on whether it is at the end of the month (LTFU and costs: threshold month excluded) or the beginning of the month (toxicity: threshold month included)
+	bool isOnTreatment = false;
+	int treatNum;
 	int stage = 1;
-	int monthsTreated = getTimeOnTBTreat();
-	if(monthsTreated <= tbTreat.stage1Duration)
-		stage = 0;
+	//Due to the timing of treatment start within the simulation month, the first TB treatment stage is calculated differently depending on whether it is at the end of the month (LTFU and costs: threshold month excluded) or the beginning of the month (toxicity: threshold month included)
+
+	SimContext::TBInputs::TBTreatment tbTreat;
+	if (patient->getTBState()->isOnTreatment){
+		isOnTreatment = true;
+		treatNum = patient->getTBState()->currTreatmentNum;
+		tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
+		if((patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentStart + patient->getTBState()->previousTreatmentDuration) <= tbTreat.stage1Duration)
+			stage = 0;
+	}
+	else if (patient->getTBState()->isOnEmpiricTreatment){
+		isOnTreatment = true;
+		treatNum = patient->getTBState()->currEmpiricTreatmentNum;
+		tbTreat = simContext->getTBInputs()->TBTreatments[treatNum];
+		if((patient->getGeneralState()->monthNum - patient->getTBState()->monthOfEmpiricTreatmentStart + patient->getTBState()->previousEmpiricTreatmentDuration) <= tbTreat.stage1Duration)
+			stage = 0;
+	}
+	if (!isOnTreatment)
+		return;
 
 	// Calculate probability major, minor, or no toxicity occurring
 	double probMajorTox;
@@ -368,9 +383,9 @@ void DrugToxicityUpdater::performTBTreatmentToxicityUpdates() {
 	else{
 		if (patient->getARTState()->isOnART){
 			double responseFactor = patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_TOX];
-			probMajorTox = tbTreat.probMajorToxOffARTHIVPos[stage]*(1-responseFactor) + 
+			probMajorTox = tbTreat.probMajorToxOffARTHIVPos[stage]*(1-responseFactor) +
 				tbTreat.probMajorToxOnARTHIVPos[stage]*responseFactor;
-			probMinorTox = tbTreat.probMinorToxOffARTHIVPos[stage]*(1-responseFactor) + 
+			probMinorTox = tbTreat.probMinorToxOffARTHIVPos[stage]*(1-responseFactor) +
 				tbTreat.probMinorToxOnARTHIVPos[stage]*responseFactor;
 			probDthMajor = tbTreat.probToxDeathOnARTHIVPos;
 		}
@@ -403,8 +418,7 @@ void DrugToxicityUpdater::performTBTreatmentToxicityUpdates() {
 	randNum = CepacUtil::getRandomDouble(80060, patient);
 	if (randNum < distMajorTox) {
 		// Increment the statistics, costs, and QOL for the major TB treatment toxicity
-		// Later at the TB clinic, people with major toxicity will stop treatment or, if eligible, roll to switch lines
-		setTBTreatmentToxicity(true, treatNum, tbTreat.nextTreatNumAfterTox);
+		setTBTreatmentToxicity(true, treatNum);
 		accumulateQOLModifier(majorQOL);
 		incrementCostsTBToxicity(majorCost, treatNum);
 
@@ -419,6 +433,10 @@ void DrugToxicityUpdater::performTBTreatmentToxicityUpdates() {
 		if (probDthMajor > 0) {
 			addMortalityRisk(SimContext::DTH_TOX_TB_TREATM, probDthMajor);
 		}
+
+		//Stop current empiric treatment
+		if (patient->getTBState()->isOnEmpiricTreatment)
+			stopEmpiricTBTreatment();
 	}
 	else {
 		// Increment the statistics, costs, and QOL for the minor TB treatment toxicity
@@ -435,180 +453,139 @@ void DrugToxicityUpdater::performTBTreatmentToxicityUpdates() {
 	}
 } /* end performTBTreatmentToxicityUpdates */
 
-/** \brief performChronicOIProphToxicityUpdates handles all toxicity updates for Chronic OI prophylaxis */
-void DrugToxicityUpdater::performChronicOIProphToxicityUpdates() {
-	int prophNum = patient->getChronicOIState()->currProphNum;
+/** \brief performHBVTreatmentToxicityUpdates handles all toxicity updates for TB treatment */
+void DrugToxicityUpdater::performHBVTreatmentToxicityUpdates() {
+	bool rollForMajTox = true;
+	bool rollForMinTox = true;
 
-	// Calculate probability major, minor, or no toxicity occurring
-	double probMajorTox;
-	double probMinorTox;
-	if(patient->getDiseaseState()->infectedHIVState != SimContext::HIV_INF_NEG){
-		if(patient->getARTState()->isOnART){
-			double responseFactor = patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_TOX];
-			probMajorTox = simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probMajorToxicityOffART*(1-responseFactor) +
-				simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probMajorToxicityOnART*responseFactor;
-			probMinorTox = simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probMinorToxicityOffART*(1-responseFactor) +
-				simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probMinorToxicityOnART*responseFactor;
-		}
-		else{
-			probMajorTox = simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probMajorToxicityOffART;
-			probMinorTox = simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probMinorToxicityOffART;
-		}
+	// start with updates for existing HBV treatment toxicities
+	const list<SimContext::HBVRegimenToxEffect> &toxicities = patient->getHBVState()->hbvRegimenToxEffects;
+	list<SimContext::HBVRegimenToxEffect>::const_iterator currToxIter = toxicities.begin();
+	// currRegNum is the HBV treatment regimen they were on at the start of the month, or NOT_APPL if they were not on a regimen at the start of the month
+	int currRegNum = SimContext::NOT_APPL;
+	if(patient->getHBVState()->isOnTreatment && patient->getHBVState()->currTreatmentType < SimContext::HBV_TREAT_PREP){
+		currRegNum = (int) (patient->getHBVState()->currTreatmentType);
 	}
-	else{
-		probMajorTox = simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probMajorToxicityHIVNeg;
-		probMinorTox = simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probMinorToxicityHIVNeg;
-	}
-
-	double probNoTox = (1 - probMajorTox) * (1 - probMinorTox);
-
-	// Roll for no toxicity occurring, and return if none occur
-	double randNum = CepacUtil::getRandomDouble(80030, patient);
-	if (randNum < probNoTox)
-		return;
-
-	// If some toxicity occurred, determine normalized distribution of type of toxicity
-	double probOnlyMajorTox = probMajorTox * (1 - probMinorTox);
-	double probOnlyMinorTox = probMinorTox * (1 - probMajorTox);
-	double distMajorTox = 1.0;
-	if ((probOnlyMajorTox + probOnlyMinorTox) > 0)
-		distMajorTox = probOnlyMajorTox / (probOnlyMajorTox + probOnlyMinorTox);
-
-	// Roll for toxicity being a major one, otherwise its a minor one
-	randNum = CepacUtil::getRandomDouble(80040, patient);
-	if (randNum < distMajorTox) {
-		// Increment the statistics, costs, and QOL for a major Chronic OI proph toxicity
-		setChronicOIProphToxicity(true);
-		accumulateQOLModifier(simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].QOLModifierMajorToxicity);
-		incrementCostsChronicOIToxicity(simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].costMajorToxicity);
-
-		// Print tracing if enabled
+	while (currToxIter != toxicities.end()) {	
+		/** Check for existing toxicities that should end this month */
+		const SimContext::HBVRegimenToxEffect &toxEffect = *currToxIter;
 		if (patient->getGeneralState()->tracingEnabled) {
-			tracer->printTrace(1, "**%d MAJ TOX: CHRONIC OI PROPH %d, %1.2lf QAred, $ %1.0lf;\n",
-				patient->getGeneralState()->monthNum, prophNum,
-				patient->getGeneralState()->QOLValue, patient->getGeneralState()->costsDiscounted);
+			tracer->printTrace(1, "**%d Checking HBV Treat %d %s tox, started Month %d expected duration %d, stopAtRegStop? %s;\n",
+			patient->getGeneralState()->monthNum, toxEffect.regimenNum+1, toxEffect.isMajor?"maj":"min", toxEffect.monthOfToxStart, toxEffect.duration, toxEffect.stopsAtRegimenStop?"Y":"N" );
 		}
+		if(currRegNum != SimContext::NOT_APPL){
+			// check whether they are eligible to roll for new toxicities this month
+			if (toxEffect.regimenNum == currRegNum){
+				if(toxEffect.isMajor){
+					rollForMajTox = false;
+					if(simContext->getHBVInputs()->HBVTreatTox[currRegNum].nextLineAfterTox != SimContext::NOT_APPL){
+						// Get index of next line after tox if available
+						int switchToLine = simContext->getHBVInputs()->HBVTreatTox[currRegNum].nextLineAfterTox - 1;
+						stopCurrHBVTreatment();
+						if (patient->getGeneralState()->tracingEnabled) {
+							tracer->printTrace(1, "**%d HBV Treat %d was stopped due to major toxicity;\n",
+							patient->getGeneralState()->monthNum, currRegNum+1);
+						}
+						// Set currRegNum to NOT_APPL because they need at least 1 month on a regimen before rolling for any new toxicities; currRegNum is the regimen at month start
+						currRegNum = SimContext::NOT_APPL;
+						if(!patient->getHBVState()->everMajorHBVTreatTox[switchToLine]){
+							SimContext::HBV_TREAT_TYPE treatType = (SimContext::HBV_TREAT_TYPE) (switchToLine);
+							startNextHBVTreatment(treatType);
+						}
+					}
+				}
+				else{
+					rollForMinTox = false;
+				}
+			}
+		}
+		// if currRegNum is NOT_APPL (not on an HBV-specific regimen) then no new toxicities
+		else{
+			rollForMajTox = false;
+			rollForMinTox = false;
+		}	
+		// If the toxicity has reached the end of its duration or the patient is no longer on the regimen and the toxicity stops with the regimen, then the toxicity will end now
+		if ((patient->getGeneralState()->monthNum >= toxEffect.monthOfToxStart + toxEffect.duration) || (toxEffect.stopsAtRegimenStop && currRegNum != toxEffect.regimenNum)) {
+			list<SimContext::HBVRegimenToxEffect>::const_iterator tempIter = currToxIter;
+			tempIter++;
+			
+			// Output tracing if enabled
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d END %s TOX: HBV TREAT %d;\n",
+				patient->getGeneralState()->monthNum, toxEffect.isMajor?"MAJ":"MIN", toxEffect.regimenNum+1);
+			}
+			
+			removeHBVRegimenToxEffect(currToxIter);
+			currToxIter = tempIter;
+			continue;
+		}
+		// accumulate costs, QOL, and mortality risks for toxicities that are still active
+		const SimContext::HBVInputs::HBVTreatmentToxicity &toxInput = simContext->getHBVInputs()->HBVTreatTox[toxEffect.regimenNum];
+		double cost = toxInput.minorToxCost;
+		double qolMod = toxInput.minorToxQoLMod;	
+		if(toxEffect.isMajor){
+			cost = toxInput.majorToxCost;
+			qolMod = toxInput.majorToxQoLMod;
+			if(toxInput.probDeathMajorToxicity > 0){
+				addMortalityRisk(SimContext::DTH_TOX_HBV_TREATM, toxInput.probDeathMajorToxicity);
+			}
+		}
+		incrementCostsHBVToxicity(cost, toxEffect.regimenNum);
+		accumulateQOLModifier(qolMod);
+		currToxIter++;
+	}	
 	
-		// Add risk of prophylaxis major toxicity mortality
-		if (simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probDeathMajorToxicity > 0) {
-			addMortalityRisk(SimContext::DTH_TOX_CHRONIC_OI_PROPH, simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].probDeathMajorToxicity);
+	if(currRegNum != SimContext::NOT_APPL && (rollForMinTox || rollForMajTox)){
+		// calculate treatment stage for those who will roll for tox
+		const SimContext::HBVInputs::HBVTreatmentToxicity &toxInput = simContext->getHBVInputs()->HBVTreatTox[currRegNum];
+		int stage = 2;
+		for(int i = 0; i < 2; i++){
+			if(patient->getGeneralState()->monthNum - patient->getHBVState()->monthOfTreatmentStart < toxInput.toxicityProbStageBounds[i]){
+				stage = i;
+				break;
+			}
 		}
-	}
-	else {
-		// Increment the statistics, costs, and QOL for minor Chronic OI proph toxicity
-		setChronicOIProphToxicity(false);
-		accumulateQOLModifier(simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].QOLModifierMinorToxicity);
-		incrementCostsChronicOIToxicity(simContext->getChronicOIInputs()->chronicOIProphInputs[prophNum].costMinorToxicity);
+		// Roll for toxicities and accumulate costs, QOL, and mortality risks for any new ones starting this month 
+		// To ensure consistent simulation timing, people need to roll for major toxicity before minor toxicity. This ensures that when a treatment gets stopped due to major tox, the checks for min tox stopping when tox stops happen the same month.
+		if(rollForMajTox){
+			double randNum = CepacUtil::getRandomDouble(80022, patient);
+			
+			if(randNum < toxInput.majorToxicityProb[stage]){
+				int majToxDuration = (int) (CepacUtil::getRandomGaussian(toxInput.majorToxDurationMean, toxInput.majorToxDurationSD, 80023, patient) + 0.5);
 
-		// Print tracing if enabled
-		if (patient->getGeneralState()->tracingEnabled) {
-			tracer->printTrace(1, "**%d MIN TOX: CHRONIC OI PROPH %d, %1.2lf QAred, $ %1.0lf;\n",
-				patient->getGeneralState()->monthNum, prophNum,
-				patient->getGeneralState()->QOLValue, patient->getGeneralState()->costsDiscounted);
-		}
-	}
-} /* end performChronicOIProphToxicityUpdates */
+				addHBVRegimenToxEffect(true, currRegNum, majToxDuration, toxInput.majToxStopsAtTreatmentStop);
+				setHadHBVRegimenMajTox(true, currRegNum);
+				incrementCostsHBVToxicity(toxInput.majorToxCost, currRegNum);
+				accumulateQOLModifier(toxInput.majorToxQoLMod);
+				// Output tracing if enabled
+				if (patient->getGeneralState()->tracingEnabled) {
+					tracer->printTrace(1, "**%d BEGIN MAJ TOX: HBV TREAT %d, %1.2lf QAred, $ %1.0lf;\n",
+					patient->getGeneralState()->monthNum, currRegNum+1, patient->getGeneralState()->QOLValue, patient->getGeneralState()->costsDiscounted);
+				}
+				if(toxInput.probDeathMajorToxicity > 0){
+					addMortalityRisk(SimContext::DTH_TOX_HBV_TREATM, toxInput.probDeathMajorToxicity);
+				}
+			}
+		}	
+		if(rollForMinTox){
+			double randNum = CepacUtil::getRandomDouble(80022, patient);
+		
+			if(randNum < toxInput.minorToxicityProb[stage]){
+				int minToxDuration = (int) (CepacUtil::getRandomGaussian(toxInput.minorToxDurationMean, toxInput.minorToxDurationSD, 80023, patient) + 0.5);
 
-/** \brief performChronicOITreatmentToxicityUpdates handles all toxicity updates for Chronic OI treatment */
-void DrugToxicityUpdater::performChronicOITreatmentToxicityUpdates() {
-	int treatNum;
-	int stage = 1;
-	//Due to the timing of treatment start within the simulation month, the first Chronic OI treatment stage is calculated differently depending on whether it is at the end of the month (LTFU and costs: threshold month excluded) or the beginning of the month (toxicity: threshold month included)
-	SimContext::ChronicOIInputs::ChronicOITreatment chronicOITreat;
-	if (patient->getChronicOIState()->isOnTreatment){
-		treatNum = patient->getChronicOIState()->currTreatmentNum;
-		chronicOITreat = simContext->getChronicOIInputs()->chronicOITreatments[treatNum];
-		if((patient->getGeneralState()->monthNum - patient->getChronicOIState()->monthOfTreatmentStart + patient->getChronicOIState()->previousTreatmentDuration) <= chronicOITreat.stage1Duration)
-			stage = 0;
-	}
-
-	// Calculate probability major, minor, or no toxicity occurring
-	double probMajorTox;
-	double probMinorTox;
-	double probDthMajor;
-	double minorCost;
-	double minorQOL;
-	double majorCost;
-	double majorQOL;
-
-	if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG){
-		probMajorTox = chronicOITreat.probMajorToxHIVNeg[stage];
-		probMinorTox = chronicOITreat.probMinorToxHIVNeg[stage];
-
-		majorCost = chronicOITreat.costMajorToxHIVNeg;
-		majorQOL = chronicOITreat.QOLModMajorToxHIVNeg;
-		minorCost = chronicOITreat.costMinorToxHIVNeg;
-		minorQOL = chronicOITreat.QOLModMinorToxHIVNeg;
-		probDthMajor = chronicOITreat.probToxDeathHIVNeg;
-	}
-	else{
-		if (patient->getARTState()->isOnART){
-			double responseFactor = patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_TOX];
-			probMajorTox = chronicOITreat.probMajorToxOffARTHIVPos[stage]* (1-responseFactor) + 
-				chronicOITreat.probMajorToxOnARTHIVPos[stage]*responseFactor;
-			probMinorTox = chronicOITreat.probMinorToxOffARTHIVPos[stage]*(1-responseFactor) + 
-				chronicOITreat.probMinorToxOnARTHIVPos[stage]*responseFactor;
-			probDthMajor = chronicOITreat.probToxDeathOnARTHIVPos;
-		}
-		else{
-			probMajorTox = chronicOITreat.probMajorToxOffARTHIVPos[stage];
-			probMinorTox = chronicOITreat.probMinorToxOffARTHIVPos[stage];
-			probDthMajor = chronicOITreat.probToxDeathOffARTHIVPos;
-		}
-		majorCost = chronicOITreat.costMajorToxHIVPos;
-		majorQOL = chronicOITreat.QOLModMajorToxHIVPos;
-		minorCost = chronicOITreat.costMinorToxHIVPos;
-		minorQOL = chronicOITreat.QOLModMinorToxHIVPos;
-	}
-
-	double probNoTox = (1 - probMajorTox) * (1 - probMinorTox);
-
-	// Roll for no toxicity occurring, and return if none occur
-	double randNum = CepacUtil::getRandomDouble(80050, patient);
-	if (randNum < probNoTox)
-		return;
-
-	// If some toxicity occurred, determine normalized distribution of type of toxicity
-	double probOnlyMajorTox = probMajorTox * (1 - probMinorTox);
-	double probOnlyMinorTox = probMinorTox * (1 - probMajorTox);
-	double distMajorTox = 1.0;
-	if ((probOnlyMajorTox + probOnlyMinorTox) > 0)
-		distMajorTox = probOnlyMajorTox / (probOnlyMajorTox + probOnlyMinorTox);
-
-	// Roll for toxicity being a major one, otherwise its a minor one
-	randNum = CepacUtil::getRandomDouble(80060, patient);
-	if (randNum < distMajorTox) {
-		// Increment the statistics, costs, and QOL for the major Chronic OI treatment toxicity
-		setChronicOITreatmentToxicity(true, treatNum);
-		accumulateQOLModifier(majorQOL);
-		incrementCostsChronicOIToxicity(majorCost, treatNum);
-
-		// Output tracing if enabled
-		if (patient->getGeneralState()->tracingEnabled) {
-			tracer->printTrace(1, "**%d MAJ TOX: CHRONIC OI TREAT %d, %1.2lf QAred, $ %1.0lf;\n",
-				patient->getGeneralState()->monthNum, treatNum, patient->getGeneralState()->QOLValue,
-				patient->getGeneralState()->costsDiscounted);
-		}
-
-		// Add risk of Chronic OI treatment major toxicity mortality
-		if (probDthMajor > 0) {
-			addMortalityRisk(SimContext::DTH_TOX_CHRONIC_OI_TREATM, probDthMajor);
-		}
-	}
-	else {
-		// Increment the statistics, costs, and QOL for the minor Chronic OI treatment toxicity
-		setChronicOITreatmentToxicity(false, treatNum);
-		accumulateQOLModifier(minorQOL);
-		incrementCostsChronicOIToxicity(minorCost, treatNum);
-
-		// Output tracing if enabled
-		if (patient->getGeneralState()->tracingEnabled) {
-			tracer->printTrace(1, "**%d MIN TOX: CHRONIC OI TREAT %d, %1.2lf QAred, $ %1.0lf;\n",
-				patient->getGeneralState()->monthNum, treatNum, patient->getGeneralState()->QOLValue,
-				patient->getGeneralState()->costsDiscounted);
-		}
-	}
-} /* end performChronicOITreatmentToxicityUpdates */
+				addHBVRegimenToxEffect(false, currRegNum, minToxDuration, toxInput.minToxStopsAtTreatmentStop);
+				incrementCostsHBVToxicity(toxInput.minorToxCost, currRegNum);
+				accumulateQOLModifier(toxInput.minorToxQoLMod);
+				// Output tracing if enabled
+				if (patient->getGeneralState()->tracingEnabled) {
+					tracer->printTrace(1, "**%d BEGIN MIN TOX: HBV TREAT %d, %1.2lf QAred, $ %1.0lf;\n",
+					patient->getGeneralState()->monthNum, currRegNum+1, patient->getGeneralState()->QOLValue, patient->getGeneralState()->costsDiscounted);
+				}
+			}
+		}	
+		
+	}	
+} /* end performHBVTreatmentToxicityUpdates */
 
 /** \brief evaluateARTToxDuration evaluates if the given ART toxicity duration criteria are still met */
 bool DrugToxicityUpdater::evaluateARTToxDuration(const SimContext::ARTToxicityEffect &toxEffect, SimContext::ART_TOX_DUR duration) {

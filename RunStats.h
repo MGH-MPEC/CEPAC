@@ -52,6 +52,8 @@ public:
 		string runSetName;
 		/** The name of the run corresponding to this summary */
 		string runName;
+		/** The random seed used */
+		long randSeed;
 		/** The date of the run */
 		string runDate;
 		/** The time the run finished */
@@ -191,22 +193,30 @@ public:
 		int numPrevalentCases;
 		/** Total number of incident HIV cases */
 		int numIncidentCases;
-		/** Total number of incident HIV cases by PrEP state */
-		int numIncidentCasesByPrEPState[SimContext::HIV_POS_PREP_STATES_NUM];
+		/** Total number of incident HIV cases by extended PrEP care state and whether they are within the dosing duration - PREP_EXT_STOPPED_HIV_DET is included in the table for consistency and to avoid errors*/
+		int numIncidentCasesByPrEPState[SimContext::PREP_EXT_CARE_NUM][SimContext::PREP_EFF_NUM_STATES];
+		/** Total incidence during PrEP dose duration */
+		int numIncidentCasesOnPrEP;
+		/** Total LMs of people who get HIV during PrEP dose duration */
+		double LMsIncidentCasesOnPrEPTotal;
+		/** Total number of incident HIV cases by HBV state */
+		int numIncidentCasesByHBVState[SimContext::HBV_NUM_STATES];
+		/** Total number of incident HIV cases during Hepatitis Flares */
+		int numIncidentCasesWithHepFlare;
 		/** Total number of HIV negative at initiation */
 		int numHIVNegativeAtInit;
 		/** Total number of HIV cases */
 		int numHIVPositiveTotal;
 		/** The number of HIV-negative patients in this cohort who are never infected with HIV, stratified by whether they ever took PrEP */
-		int numNeverHIVPositive[SimContext::EVER_PREP_NUM];
+		int numNeverHIVPositive[SimContext::PREP_HIST_NUM];
 		/** The total life months lived by HIV-negative, never infected Persons, stratified by whether they ever took PrEP*/
-		double LMsHIVNegativeSum[SimContext::EVER_PREP_NUM];
+		double LMsHIVNegativeSum[SimContext::PREP_HIST_NUM];
 		/** The average life months per person lived by HIV-negative, never infected Persons, stratified by whether they ever took PrEP*/
-		double LMsHIVNegativeAverage[SimContext::EVER_PREP_NUM];
+		double LMsHIVNegativeAverage[SimContext::PREP_HIST_NUM];
 		/** The total quality adjusted life months lived by HIV-negative, never infected Persons, stratified by whether they ever took PrEP*/
-		double QALMsHIVNegativeSum[SimContext::EVER_PREP_NUM];
+		double QALMsHIVNegativeSum[SimContext::PREP_HIST_NUM];
 		/** The average quality adjusted life months per person lived by HIV-negative, never infected Persons, stratified by whether they ever took PrEP*/
-		double QALMsHIVNegativeAverage[SimContext::EVER_PREP_NUM];
+		double QALMsHIVNegativeAverage[SimContext::PREP_HIST_NUM];
 		/** Total number of children whose mother is infected before model start but are themselves uninfected at model start, and total number of children who were ever HIV exposed uninfected after initiation (i.e. were breastfeeding and HIV negative at the time of maternal infection)  */
 		int numHIVExposed[3];
 		/** Total number of children never exposed to HIV by their mother */
@@ -302,6 +312,20 @@ public:
 		double CD4AtLinkageSumHIV[SimContext::HIV_POS_NUM];
 		/** Average CD4 count at time of linkage stratified by HIV state at linkage */
 		double CD4AtLinkageAverageHIV[SimContext::HIV_POS_NUM];
+		/** Total number of people infected after last PrEP dose wears off */
+		int numIncidentCasesOffPrEP;
+		/** Histogram of time from PrEP stop to infection */
+		map<int,int> timeToInfectionHistogram;
+		// vector for producing histogram
+		vector<int> monthsPrepStoptoInfection;
+		/** Total number of months from PrEP stop to infection for incidence after stopping PrEP*/
+		double monthsPrepStopToInfectionSum;
+		/** Average number of months from PrEP stop to infection for incidence after stopping PrEP */
+		double monthsPrepStopToInfectionAverage;
+		/** Sum of squares of the number of months from PrEP stop to infection for incidence after stopping PrEP (for calculating standard deviation) */
+		double monthsPrepStopToInfectionSumSquares;
+		/** Standard deviation of months from PrEP stop to infection for incidence after stopping PrEP */
+		double monthsPrepStopToInfectionStdDev;
 		// number of months until infection for incident cases
 		/** Total number of months until infection for incident cases */
 		double monthsToInfectionSum;
@@ -405,6 +429,14 @@ public:
 		int numReturnForResults;
 		/** Total number tests where the patient did not return for results*/
 		int numNoReturnForResults;
+		/** Total number of test acceptances by test number */
+		int numAcceptTestNum[SimContext::HIV_NUM_TESTS];
+		/** Total number of test refusals by test number */
+		int numRefuseTestNum[SimContext::HIV_NUM_TESTS];
+		/** Total number of returns for results by test number*/
+		int numReturnForResultsTestNum[SimContext::HIV_NUM_TESTS];
+		/** Total number tests where the patient did not return for results by test number*/
+		int numNoReturnForResultsTestNum[SimContext::HIV_NUM_TESTS];
 
 		/** Total number of Lab Staging Accepts */
 		int numAcceptLabStaging;
@@ -414,9 +446,9 @@ public:
 		int numReturnForResultsLabStaging;
 		/** Total number tests where the patient did not return for results of Lab Staging*/
 		int numNoReturnForResultsLabStaging;
-		/** Total number of people who link to care through Lab Staging */
+		/** Total number of people who link to care through Lab Staging (at the time of result return) */
 		int numLinkLabStaging;
-		/** Total number of people who do not link to care through Lab Staging */
+		/** Total number of people who do not link to care through Lab Staging (at the time of result return) */
 		int numNoLinkLabStaging;
 		/** Number Accepting Lab Staging stratified by HIV state*/
 		int numAcceptLabStagingHIVState[SimContext::HIV_POS_NUM];
@@ -436,8 +468,10 @@ public:
 		int numLinkLabStagingObsvTrueCD4[SimContext::CD4_NUM_STRATA][SimContext::CD4_NUM_STRATA];
 
 		// number of tests performed and number of each result
-		/** Number of HIV tests given stratified by HIV state */
+		/** Number of HIV tests given, stratified by HIV state */
 		int numTestsHIVState[SimContext::HIV_EXT_INF_NUM];
+		/** Number of HIV tests given, stratified by HIV state and test ID number */
+		int numTestsHIVStateTestNum[SimContext::HIV_EXT_INF_NUM][SimContext::HIV_NUM_TESTS];
 		/** Number of Test results given to prevalent patients */
 		int numTestResultsPrevalent;
 		/** Number of Test results given to prevalent patients stratified by test result */
@@ -450,13 +484,55 @@ public:
 		int numTestResultsHIVNegative;
 		/** Number of Test results given to HIV negative patients stratified by test result */
 		int numTestResultsHIVNegativeType[SimContext::TEST_RESULT_NUM];
+		/** Number of results of each type from each user-defined HIV test */
+		int numTestResultsTypeTestNum[SimContext::TEST_RESULT_NUM][SimContext::HIV_NUM_TESTS];
+
+		/** Minimum months with most recent test result being false positive*/
+		int timeToResetFalsePosMin;
+		/** Maximum months with most recent test result being false positive*/
+		int timeToResetFalsePosMax;
+		/** Nubmer of people who never reset a false positive result */
+		int numEverResetFalsePos;
+		/** Nubmer of people who ever had a false positive result */
+		int numEverFalsePos;
+		/** Nubmer of people who ever had an indeterminate user-defined HIV test result */
+		int numEverIndeterminate;
+		/** Distribution of durations drawn for resolving indeterminate user-defined HIV test results (for input validation and tracking quick resolutions)*/
+		unsigned int indeterminacyDurationDist[13];
 
 		// Number of patients who ever take PrEP
 		int numEverPrEP;
-		// Number of patients who drop out of PrEP
-		int numDropoutPrEP;
-		// Number of patients who stop PrEP due to screening age limit
-		int numStopPrEPMaxAge;
+		// Number of patients with incident HIV who were ever on PrEP
+		int numIncidHIVEverPrEP;
+		// Number of patients with prevalent HIV who were ever on PrEP
+		int numPrevalHIVEverPrEP;
+		// Number of patients who never go LTFU for PrEP once linked (die on PrEP or stop before LTFU due to HIV detection)
+		int numNeverPrEPLTFU;
+		// Number of times patients go lost to follow up for PrEP
+		int numPrEPLTFU;
+		// Number of times patients go lost to follow up for PrEP by PrEP age category
+		int numPrEPLTFUAgeCat[SimContext::PREP_AGE_CAT_NUM];
+		// Number of patients who were initially on PrEP
+		int numInitialPrEP;
+		// Number of patients who had Major PrEP Toxicity
+		int numHadMajPrEPTox;
+		// Number of patients who had Minor PrEP Toxicity
+		int numHadMinPrEPTox;
+		// Number of patients who had Major PrEP Toxicity by PrEP toxicity age category
+		int numMajPrEPToxAgeCat[SimContext::PREP_AGE_CAT_NUM];
+		// Number of patients who had Minor PrEP Toxicity by PrEP toxicity age category
+		int numMinPrEPToxAgeCat[SimContext::PREP_AGE_CAT_NUM];
+		// Mean and SD of the number of months of PrEP effiacy before the first major PrEP toxicity
+		double monthsToMajPrEPToxMean;
+		double mmonthsToMajPrEPToxSD;
+		double monthsToMajPrEPToxSum;
+		double monthsToMajPrEPToxSumSquares;
+		
+		// Mean and SD of the number of months of PrEP effiacy before the first minor PrEP toxicity
+		double monthsToMinPrEPToxMean;
+		double mmonthsToMinPrEPToxSD;
+		double monthsToMinPrEPToxSum;
+		double monthsToMinPrEPToxSumSquares;
 
 		//EID
 		/** Total number of EID test results stratified by type of test*/
@@ -553,8 +629,16 @@ public:
 		// Age and gender statistics
 		/** Total initial age (in months) - HIV+ only; if a patient starts HIV-negative their age at time of infection is added */
 		double sumInitialAgeMonths;
+		/** Sum of squares of initial age months*/
+		double ageMonthsSumSquares;
 		/** Average initial age in months - HIV+ only; if they start the model HIV-negative this is their age at the time of infection */
 		double averageInitialAgeMonths;
+		/** Lowest age in months that was generated*/
+		double lowestInitialAgeMonths;
+		/** Highest age in months that was generated*/
+		double highestInitialAgeMonths;
+		/** Standard deviation of initial age in months*/
+		double initialAgeMonthsStdDev;
 		/** Total number of male patients */
 		int numMalePatients;
 		/** Total number of female patients */
@@ -789,9 +873,29 @@ public:
 		double QALMsInScreening;
 		// Total life months lived by HIV-negative patients on PrEP
 		double LMsHIVNegativeOnPrEP;
+		// Total quality adjusted life months lived by HIV-negative patients on PrEP
+		double QALMsHIVNegativeOnPrEP;
+		// Total life months lived by HIV-negative patients by extended PrEP State and PrEP efficacy
+		double LMsHIVNegativePrEPState[SimContext::PREP_EXT_CARE_NUM][SimContext::PREP_EFF_NUM_STATES];
+		// Total life months lived by HIV-positive patients by extended PrEP state and PrEP efficacy
+		double LMsHIVPositivePrEPState[SimContext::PREP_EXT_CARE_NUM][SimContext::PREP_EFF_NUM_STATES];
+		// Total life months lived by HIV-negative individuals in PrEP pauses
+		double LMsHIVNegativePrepPause;
+		// Total life months lived by HIV-positive individuals in PrEP pauses
+		double LMsHIVPositivePrepPause;
+		/** Total life months with most recent test result being false positive */
+		double LMsInFalsePosState;
+		/** Total life months spent following up on indeterminate HIV test results */
+		double LMsIndeterminateHIVTest;
 		/** Total life months lived in "regular CEPAC" (i.e. non-screening state) */
 		double LMsInRegularCEPAC;
-		
+		// Life months by HBV state
+		/** Total LMs spent in each HBV state (without Hep Flare) */
+		double LMsInHBVState[SimContext::HBV_NUM_STATES];
+		/** Total LMs spent with Hepatitis Flare (any HBV state) */
+		double LMsInHepatitisFlare;
+		/** Total LMs spent HBV LTFU */
+		double LMsHBVLTFU;
 		// life months by gender
 		/** Total life months lived stratified by gender */
 		double LMsGender[SimContext::GENDER_NUM];
@@ -877,33 +981,56 @@ public:
 		/** TB Visit Costs */
 		double costsTBProviderVisits[SimContext::COST_NUM_TYPES];
 		double costsTBMedicationVisits[SimContext::COST_NUM_TYPES];
+		/** Healthcare costs related to HBV, with and without treatment (not drug costs) */
+		double costsUntreatedHBV;
+		double costsTreatedHBV;
+		/** Healthcare costs related to Hepatitis Flares, with and without treatment (not drug costs) */
+		double costsUntreatedHepFlare;
+		double costsTreatedHepFlare;
 
-		/** Total Chronic OI costs (Discounted)*/
-		double costsChronicOITotal;
-		/** Costs of Chronic OI tests */
-		double costsChronicOITestsTotal;
-		double costsChronicOITests[SimContext::CHRONIC_OI_NUM_TESTS];
-		
-		/** costs of Chronic OI treatment */
-		double costsChronicOITreatment;
-		double costsChronicOITreatmentByLine[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		double costsChronicOITreatmentToxByLine[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Chronic OI Visit Costs */
-		double costsChronicOIProviderVisits[SimContext::COST_NUM_TYPES];
-		double costsChronicOIMedicationVisits[SimContext::COST_NUM_TYPES];
+		/** Total costs for regular (not ART or PrEP) HBV treatment regimens, and possibly will include ART and PrEP costs for people with observed HBV when those are used as treatment */
+		double costsHBVTreatment[SimContext::HBV_REGIMENS_NUM];
+		/** Total toxicity costs for HBV treatment regimens */
+		double costsHBVTreatmentToxByLine[SimContext::HBV_REGIMENS_NUM];
 
 		/** Total costs for clinic visits */
 		double costsClinicVisits;
+		/** Total lifetime costs of people who got HIV within PrEP dosing interval */
+		double costsIncidHIVOnPrEP;
 		/** Total PrEP costs */
 		double costsPrEP;
+		/** Total PrEP costs by PrEP age category */
+		double costsPrEPAgeCat[SimContext::PREP_AGE_CAT_NUM];
 		/** Total PrEP costs for those never infected with HIV */
 		double costsPrEPNeverHIV;
-		/** Total PrEP costs for those who have had PrEP but get HIV by PrEP status*/
-		double costsPrEPHIVPos[SimContext::HIV_POS_PREP_STATES_NUM-1];
+		/** Total PrEP costs for HIV+ people who have had PrEP by the PrEP state they were in when they got HIV - PREP_EXT_STOPPED_HIV_DET will never be incremented or output but is included to avoid indexing errors */
+		double costsPrEPHIVPos[SimContext::PREP_EXT_CARE_NUM];
+		/** Total PrEP Major Toxicity costs */
+		double costsMajPrEPToxTotal;
+		/** Total PrEP Minor Toxicity costs */
+		double costsMinPrEPToxTotal;
+		/** Total Major PrEP Toxicity costs by linked PrEP state */
+		double costsMajPrEPTox[SimContext::PREP_CARE_NUM_STATES-1];
+		/** Total Minor PrEP Toxicity costs by linked PrEP state */
+		double costsMinPrEPTox[SimContext::PREP_CARE_NUM_STATES-1];
+		/** Total Major PrEP Toxicity costs by linked PrEP state and PrEP age category */
+		double costsMajPrEPToxStateAge[SimContext::PREP_CARE_NUM_STATES-1][SimContext::PREP_AGE_CAT_NUM];
+		/** Total Minor PrEP Toxicity costs by linked PrEP state and PrEP age category */
+		double costsMinPrEPToxStateAge[SimContext::PREP_CARE_NUM_STATES-1][SimContext::PREP_AGE_CAT_NUM];
+		/** Total Major PrEP Toxicity costs by PrEP age category */
+		double costsMajPrEPToxAge[SimContext::PREP_AGE_CAT_NUM];
+		/** Total Minor PrEP Toxicity costs by PrEP age category */
+		double costsMinPrEPToxAge[SimContext::PREP_AGE_CAT_NUM];
 		/** Total costs for HIV screening tests */
 		double costsHIVScreeningTests;
 		/** Total costs for HIV screening miscellaneous costs */
 		double costsHIVScreeningMisc;
+		/** Total costs of resolving indeterminate user-defined HIV test results */
+		double costsIndeterminacy;
+		/** Total costs for performing and returning user-defined HIV tests by test number */
+		double costsHIVTestNum[SimContext::HIV_NUM_TESTS];
+		/** Total costs of resolving indeterminate user-defined HIV test results by test number */
+		double costsIndeterminacyTestNum[SimContext::HIV_NUM_TESTS];
 		/** Total Costs for Lab Staging tests */
 		double costsLabStagingTests;
 		/** Total Costs for EID tests */
@@ -966,9 +1093,6 @@ public:
 		int numCuredAtTreatmentFinish[SimContext::TB_NUM_STRAINS][SimContext::TB_NUM_TREATMENTS];
 		/** Total number with increased resistance after stopping treatment stratified by true TB strain before increase x TB treatment number - XDR is included in declaration for convenience but should never be incremented or output*/
 		int numIncreaseResistanceAtTreatmentStop[SimContext::TB_NUM_STRAINS][SimContext::TB_NUM_TREATMENTS];
-		// Total number of times TB treatment failure is observed early, stratified by TB treatment line
-		int numEarlyObservedFailures[SimContext::TB_NUM_TREATMENTS];
-
 		// total number of infections and reinfections, stratified by TB strain and TB state
 		int numInfections[SimContext::TB_NUM_STATES][SimContext::TB_NUM_STRAINS];
 		/** Total number of reactivations from latent TB stratified by TB strain */
@@ -986,9 +1110,9 @@ public:
 		/** Total number of deaths from active TB, stratified by TB strain */
 		int numDeaths[SimContext::TB_NUM_STRAINS];
 		// Total number of deaths from active TB in HIV-positive patients, stratified by TB strain
-		int numTBDeathsHIVPos[SimContext::TB_NUM_STRAINS];
+		int numDeathsHIVPos[SimContext::TB_NUM_STRAINS];
 		// Total number of deaths from active TB in HIV-negative patients, stratified by TB strain
-		int numTBDeathsHIVNeg[SimContext::TB_NUM_STRAINS];
+		int numDeathsHIVNeg[SimContext::TB_NUM_STRAINS];
 		/** Total number of minor toxicities stratified by treatment line */
 		int numTreatmentMinorToxicity[SimContext::TB_NUM_TREATMENTS];
 		/** Total number of major toxicities stratified by treatment line */
@@ -1004,76 +1128,76 @@ public:
 
 	}; /* end TBStats */
 
-	/** ChronicOIStats class contains stats about Chronic OI occurrences, treatments, and costs */
-	class ChronicOIStats {
+	/** HBVStats contains stats about Hepatitis B */
+	class HBVStats {
 	public:
-		/** Total number in each Chronic OI state at entry */
-		int numInStateAtEntry[SimContext::CHRONIC_OI_NUM_STATES];
-		/** total number with each combination of unfavorable outcomes */
-		int numWithUnfavorableOutcome[2][2][2][2];
+		/** Number in each HBV state at model entry*/
+		int numInHBVStateAtEntry[SimContext::HBV_NUM_STATES];
+		/** Total entering each HBV state after model entry*/
+		int numHBVStateTransitions[SimContext::HBV_NUM_STATES];
+		/** Total cases of HBV (prevalent + incident) stratified by the 5 HBV-positive states */
+		int numHBVCases[SimContext::HBV_POS_NUM];
+		/** Total number of Hepatitis Flares, stratified by starting state */
+		int numHepatitisFlares[SimContext::HBV_POS_NUM];
+		/** Total number of people who had at least one Hepatitis Flare */
+		int numEverHadHepFlare;
+		/** Total incidence of HBsAgLoss from No Fibrosis state */
+		int numHBsAgLossNoFibrosis;
+		/** Total incidence of HBsAgLoss from Fibrosis state */
+		int numHBsAgLossFibrosis;
+		/** Total incidence of HBsAgLoss while not recently on drugs that treat HBV */
+		int numHBsAgLossUntreated;
+		/** Total incidence of HBsAgLoss while on drugs that treat HBV */
+		int numHBsAgLossOnTreatment[SimContext::HBV_NUM_TREATMENTS][SimContext::HBV_TREATM_STAGE_NUM];
+		/** Total incidence of HBsAgLoss during Hepatitis Flare or the risk decay period */
+		int numHBsAgLossInFlarePeriod;
+		/** Time it takes to progress from one HBV state to another (Uninfected is included to prevent indexing errors but people will not currently progress to that state) */
+		double timeToProgressionSum[SimContext::HBV_NUM_STATES];
+		double timeToProgressionSumSquares[SimContext::HBV_NUM_STATES];
+		/** Mean and SD of time it takes to progress from one HBV state to another (Uninfected is included to prevent indexing errors but people will not currently progress to that state) */
+		double timeToProgressionMean[SimContext::HBV_NUM_STATES];
+		double timeToProgressionStdDev[SimContext::HBV_NUM_STATES];
+		// Overall mortality from HBV related causes - variant on the cause of death table but includes the breakdown of the Uncomp HBV COD
+		/** Total number of HBV deaths in HIV-negative people stratified by HBV state before death */
+		int numHBVDeathsTotalHIVNeg[SimContext::HBV_POS_NUM];
+		/** Total number of HBV deaths in HIV-positive people stratified by HBV state before death */
+		int numHBVDeathsTotalHIVPos[SimContext::HBV_POS_NUM];
+		/** Total number of Hepatitis Flare deaths in HIV-negative people*/
+		int numHepFlareDeathsTotalHIVNeg;
+		/** Total number of Hepatitis Flare deaths in HIV-positive people*/
+		int numHepFlareDeathsTotalHIVPos;
+		/** Total number of times people linked to HBV care - possible (but very unlikely) to link more than once*/
+		int numHBVLinkageEvents;
+		/** Total number of first-time linkages to HBV care - possible (but very unlikely) to link more than once*/
+		int numEverLinkedToHBVCare;
+		/** Total number of people who ever went HBV LTFU*/
+		int numEverHBVLTFU;
+		/** Total number of times people went HBV LTFU - may be more than the number who ever went HBV LTFU because one person can be lost and return multiple times */
+		int numHBVLTFUEvents;
+		/** number of deaths while HBV LTFU */
+		int numDeathsHBVLTFU;
+		/** Total number of people who ever returned to HBV Care - subset of numEverHBVLTFU */
+		int numEverHBVRTC;
+		/** Total number of times people returned to HBV Care - may be more than once per person */
+		int numHBVRTCEvents;
+		/** Sum of months spent HBV LTFU, for calculating monthsHBVLTFUMean (average HBV LTFU duration)*/
+		int monthsHBVLTFUSum;
+		/** Sum of squares of months spent HBV LTFU, for calculating monthsHBVLTFUStdDev */
+		int monthsHBVLTFUSumSquares;
+		/** Average number of months between HBV LTFU and HBV RTC */
+		double monthsHBVLTFUMean;
+		/** Standard deviation of number of months between HBV LTFU and HBV RTC */
+		double monthsHBVLTFUStdDev;
+		/** Total number of people who ever were unlinked from HBV care upon a negative HBV test result */
+		int numEverUnlinkedFromHBVCare;
+		/** Total number of times people were  uninked from HBV care after a negative HBV test result */
+		int numHBVCareUnlinkEvents;
+		/** Number of times each HBV regimsn was started */
+		int numHBVRegimenStarts[SimContext::HBV_REGIMENS_NUM];
+		/** Number of times each HBV regimsn was stopped */
+		int numHBVRegimenStops[SimContext::HBV_REGIMENS_NUM];
+	}; /* end HBVStats*/
 
-		// number with various Chronic OI treatment effects, stratified by Chronic OI treatment number
-		/** Total number of times patients start each Chronic OI treatment regimen with each positive diagnosis type */
-		int numStartOnTreatment[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number who drop out of Chronic OI treatment stratified by Chronic OI treatment number and positive diagnosis type*/
-		int numDropoutTreatment[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number of times people had observed early Chronic OI treatment failure stratified by treatment line and diagnosis type */
-		int numObsvEarlyTreatFail[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number who transition from Active to Active Treatment Default Chronic OI state (i.e. are cured of Active Chronic OI despite dropping out of treatment) x Chronic OI treatment number */
-		int numTransitionsToActiveTreatmentDefault[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number who transition from Latent to Latent Treatment Default Chronic OI state (i.e. are cured of Latent Chronic OI despite dropping out of treatment) x Chronic OI treatment number */
-		int numTransitionsToLatentTreatmentDefault[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number who finish each Chronic OI treatment line stratified by diagnosis type */
-		int numFinishTreatment[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number who finish each Chronic OI treatment line successfully, including those who stop after self-cure */
-		int numSuccessfulTreatmentFinish[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number who transition from Active to Previously Treated Active Chronic OI state (i.e. are cured after successful treatment) x Chronic OI treatment number */
-		int numTransitionsToPrevTreatedActive[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number who transition from Latent to Previously Treated Latent Chronic OI state (i.e. are cured after successful treatment) x Chronic OI treatment number */
-		int numTransitionsToPrevTreatedLatent[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number with resistance after finishing treatment stratified by Chronic OI treatment number */
-		int numResistanceAfterTreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		int numInfectionsTotal[SimContext::CHRONIC_OI_NUM_STATES];
-		// total number of infections and reinfections, stratified by resistance and Chronic OI state
-		int numInfectionsByResistance[SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_RESIST_NUM];
-		// total number of patients with Chronic OI who have prophylaxis resistance
-		int numChronicOIProphResistance;
-		// total number of patients with Chronic Oi who have treatment resistance
-		int numChronicOITreatmentResistance;
-		// total number of cases of Active Chronic OI 
-		int numActiveCases;
-		// number of progressions to Active and reinfections from latent Chronic OI
-		/** Total number of progressions to Active from Latent Chronic OI */
-		int numProgressions;
-		/** total number of progressions to Active from Latent Chronic OI in patients with either type of drug resistance */
-		int numProgressionsWithDrugResistance;
-		// number of relapses from treated or default Chronic OI states to latent or active states
-		int numRelapses[SimContext::CHRONIC_OI_POS_NUM];
-		// overall total relapses
-		int numRelapsesTotal;
-		// total relapses with either type of drug resistance
-		int numRelapsesWithDrugResistance;
-		
-		/** Total number of self-cures from active Chronic OI */
-		int numChronicOISelfCures[SimContext::CHRONIC_OI_POS_NUM];
-		/** Total number of deaths from active Chronic OI */
-		int numActiveDeaths;
-		// Total number of deaths from active Chronic OI in HIV-positive patients
-		int numActiveDeathsHIVPos;
-		// Total number of deaths from active Chronic OI in HIV-negative patients
-		int numActiveDeathsHIVNeg;
-		
-		/** Total number of minor toxicities stratified by treatment line */
-		int numTreatmentMinorToxicity[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number of major toxicities stratified by treatment line */
-		int numTreatmentMajorToxicity[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		/** Total number of times patients transition from Latent Chronic OI to Uninfected after completing proph stratified by proph line */
-		int numTransitionsToUninfected[SimContext::CHRONIC_OI_NUM_PROPHS];
-		/** Total number of minor toxicities stratified by proph line */
-		int numProphMinorToxicity[SimContext::CHRONIC_OI_NUM_PROPHS];
-		/** Total number of major toxicities stratified by proph line */
-		int numProphMajorToxicity[SimContext::CHRONIC_OI_NUM_PROPHS];
-	}; /* end ChronicOIStats */
 
 	/** LTFUStats contains stats about patient loss to follow up and return to care */
 	class LTFUStats {
@@ -1209,6 +1333,9 @@ public:
 		int numCD4ResponseTypeAtInit[SimContext::ART_NUM_LINES][SimContext::CD4_RESPONSE_NUM_TYPES];
 		/** Histogram of CD4 response type drawn at ART initialization stratified by ART line and CD4 response type  and ART response type - currently unused output, should be double checked before use */
 		int numCD4ResponseTypeAtInitResp[SimContext::ART_NUM_LINES][SimContext::CD4_RESPONSE_NUM_TYPES][SimContext::HET_NUM_OUTCOMES][SimContext::RESP_NUM_TYPES];
+		/** Logging the number of people who have high CD4 on each ART line and how long it takes to achieve that */
+		int numLoggedHighCD4[SimContext::ART_NUM_LINES];
+		double mthsToHighCD4Sum[SimContext::ART_NUM_LINES];
 		/** Histogram of risk factors at ART initialization stratified by ART line and risk factor */
 		int numWithRiskFactorAtInit[SimContext::ART_NUM_LINES][SimContext::RISK_FACT_NUM];
 		/** Histogram of risk factors at ART initialization stratified by ART line and risk factor and ART response type - currently unused output, should be double checked before use */
@@ -1480,6 +1607,18 @@ public:
 		double monthsOnSTIInterruptionMean[SimContext::ART_NUM_LINES];
 	}; /* end ARTStats */
 
+
+	/** DiscountFactor class contains monthly discount multipliers */
+	class DiscountFactor{
+	public:
+		/** The current main discount factor*/
+		double discountFactor;
+		/**The discount factor when using multiple discount rates*/
+		double multDiscFactorCost[SimContext::NUM_DISCOUNT_RATES];
+		/**The discount factor when using multiple discount rates*/
+		double multDiscFactorBenefit[SimContext::NUM_DISCOUNT_RATES];
+	}; /* end DiscountFactor */
+
 	/** TimeSummary class contains monthly/yearly longitudinal stats */
 	class TimeSummary {
 	public:
@@ -1545,6 +1684,7 @@ public:
 		// Number deaths with unfavorable outcome */
 		int numDeathsTBUnfavorableOutcome[2][2][2][2];
 
+
 		//number on succesful tb treatment(real and empiric) stratified by Treatment line
 		int numOnSuccessfulTBTreatment[SimContext::TB_NUM_TREATMENTS];
 		int numOnSuccessfulTBTreatmentPulm[SimContext::TB_NUM_TREATMENTS];
@@ -1571,90 +1711,83 @@ public:
 		int numDeathsTBWhileFailedTBTreatment;
 		int numAllDeathsWhileFailedTBTreatment;
 
-		/** number alive stratified by Chronic OI state */
-		int numAliveChronicOI[SimContext::CHRONIC_OI_NUM_STATES];
-		/** number alive HIV+ stratified by Chronic OI status and CD4 */
-		int numAliveChronicOIHIVPos[SimContext::CD4_NUM_STRATA][SimContext::CHRONIC_OI_NUM_STATES];
-		/** number alive HIV negative stratified by Chronic OI state */
-		int numAliveChronicOIHIVNeg[SimContext::CHRONIC_OI_NUM_STATES];
-		/** number HIV- alive with Chronic OI symptoms */
-		int numHIVNegChronicOISymptoms;
-		/** number alive HIV+ with Chronic OI symptoms stratified by hiv status and CD4 - HIVneg care state is included in the table for simplicity but will not be incremented or output */
-		int numHIVPosChronicOISymptoms[SimContext::CD4_NUM_STRATA][SimContext::HIV_CARE_NUM];
-		/** number alive in each Chronic OI diagnostic state by true Chronic OI state */
-		int numAliveChronicOIDiagState[SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_DIAG_STATE_NUM];
+		//HBV-related
+		/** number alive by HBV state */
+		int numAliveHBVState[SimContext::HBV_NUM_STATES];
+		/** number alive by HBV state - HIV negative */
+		int numAliveHBVStateHIVNeg[SimContext::HBV_NUM_STATES];
+		/** number alive by HBV state - HIV positive*/
+		int numAliveHBVStateHIVPos[SimContext::HBV_NUM_STATES];
+		/** number of HBV state transitions this month stratified by age category and the new HBV state */
+		int numHBVStateTransitions[SimContext::HBV_AGE_CAT_NUM][SimContext::HBV_NUM_STATES];
+		/** number of HBV state transitions this month in HIV-negative people*/
+		int numHBVStateTransitionsHIVNeg[SimContext::HBV_NUM_STATES];
+		/** number of HBV state transitions this month in HIV-positive people*/
+		int numHBVStateTransitionsHIVPos[SimContext::HBV_NUM_STATES];
+		/** number HIV-negative who roll this month for each HBV state transition - for calculating incidence */
+		int numAtRiskForTransitionHIVNeg[SimContext::HBV_NUM_STATES];
+		/** number HIV-positive who roll this month for each HBV state transition - for calculating incidence */
+		int numAtRiskForTransitionHIVPos[SimContext::HBV_NUM_STATES];
 
-		/** number LTFU from Chronic OI care */
-		int numChronicOILTFU;
-		/** number who went LTFU from Chronic OI care this month stratified by true Chronic OI State */
-		int numNewChronicOILTFU[SimContext::CHRONIC_OI_NUM_STATES];
-
-		/** number on Chronic OI proph this month by proph line and true Chronic OI state */
-		int numOnChronicOIProph[SimContext::CHRONIC_OI_NUM_PROPHS][SimContext::CHRONIC_OI_NUM_STATES];
-		/** number who completed the full duration on Chronic OI proph this month by proph line and true Chronic OI state*/
-		int numFinishedChronicOIProph[SimContext::CHRONIC_OI_NUM_PROPHS][SimContext::CHRONIC_OI_NUM_STATES];
-		/** number who transitioned from Latent Chronic OI to Uninfected this time period after completing Chronic OI proph with no changes in Chronic OI state */
-		int numLatentChronicOIToUninfected[SimContext::CHRONIC_OI_NUM_PROPHS];
-		/** number on Chronic OI treatment by treat line*/
-		int numOnChronicOITreatmentType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		
-		/** number infected with Chronic OI who have proph resistance*/
-		int numProphResistance;
-		/** number infected with Chronic OI who have treatment drug resistance*/
-		int numTreatmentResistance;
-		// total number of infections and reinfections this time period, stratified by Chronic OI state
-		int numChronicOIInfectionsTotal[SimContext::CHRONIC_OI_NUM_STATES];
-		// total number of infections and reinfections this time period, stratified by Chronic OI state and Chronic OI drug resistance 
-		int numChronicOIInfectionsByResistance[SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_RESIST_NUM];
-		// number of relapses from treated or default Chronic OI states this time period, total and stratified by active or latent
-		int numChronicOIRelapsesTotal;
-		int numChronicOIRelapsesToLatent;
-		int numChronicOIRelapsesFromActive[SimContext::CHRONIC_OI_POS_NUM];
-	
-		// number of progressions from latent to active Chronic OI this time period, stratified by HIV status and in total 
-		int numChronicOIProgressionsHIVNeg;
-		int numChronicOIProgressionsHIVPos[SimContext::CD4_NUM_STRATA];
-		int numChronicOIProgressions;
-
-		// Number of Chronic OI test results by Test num, Chronic OI state, and result
-		int numChronicOITestResults[SimContext::CHRONIC_OI_NUM_TESTS][SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_TEST_RESULT_NUM];
-		// Number of final Chronic OI diagnostic chain results by Chronic OI state and result
-		int numChronicOIDiagnosticResults[SimContext::CHRONIC_OI_NUM_STATES][SimContext::CHRONIC_OI_DIAG_STATE_NUM];
-		double chronicOITestingCosts;
-		// Number alive with unfavorabe Chronic OI outcome */
-		int numChronicOIUnfavorableOutcome[2][2][2][2];
-		// Number deaths with unfavorable outcome */
-		int numDeathsChronicOIUnfavorableOutcome[2][2][2][2];
-
-		//number on succesful Chronic OI treatment stratified by Treatment line and diagnosis type
-		int numOnSuccessfulChronicOITreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		int numOnSuccessfulChronicOITreatmentType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		//number on failed Chronic OI treatment stratified by Treatment line and by true state
-		int numOnFailedChronicOITreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		int numOnFailedChronicOITreatmentType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		//number with observed early Chronic OI treatment failure stratified by treatment line and diagnosis type
-		int numObsvEarlyChronicOITreatFail[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		int numObsvEarlyChronicOITreatFailType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
-
-		//number that transition to treatment default states after going LTFU from Chronic OI treatment stratified by Treatment line
-		int numDefaultChronicOITreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		int numDefaultChronicOITreatmentActive[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		int numDefaultChronicOITreatmentLatent[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		// number who "drop out" of treatment (stop for any reason before completing the full duration) this time period stratified by treatment line
-		int numDropoutChronicOITreatment[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		// number who drop out of Chronic OI treatment this time period stratified by diagnosis type and treatment line
-		int numDropoutChronicOITreatmentType[SimContext::CHRONIC_OI_DIAG_POS_NUM][SimContext::CHRONIC_OI_NUM_TREATMENTS];
-		double costsChronicOICare[SimContext::CHRONIC_OI_DIAG_POS_NUM];
-		double costsUntreatedChronicOI[SimContext::CHRONIC_OI_POS_NUM];
-
-		//Chronic OI Deaths
-		int numDeathsChronicOI;
-		int numDeathsChronicOIHIVNegative;
-		int numDeathsChronicOIHIVPositive[SimContext::CD4_NUM_STRATA];
-		int numDeathsChronicOILTFUHIVNegative;
-		int numDeathsChronicOILTFUHIVPositive[SimContext::CD4_NUM_STRATA];
-		int numDeathsChronicOIWhileFailedChronicOITreatment;
-		int numAllDeathsWhileFailedChronicOITreatment;
+		/** HBV diagnostic results */
+		int numHBVTestsPerformed;
+		int numHBVTestResults[SimContext::TEST_RESULT_BASIC_NUM];
+		/** number with each observed HBV state (2nd index) stratified by their true HBV states (1st index) */
+		int numWithObservedHBVState[SimContext::HBV_NUM_STATES][SimContext::HBV_NUM_STATES];
+		/** number alive on drugs that treat HBV by HBV state */
+		int numOnHBVTreatment[SimContext::HBV_NUM_TREATMENTS][SimContext::HBV_NUM_STATES];
+		/** number alive who stopped an HBV drug this month after having been on it for long enough to have Hepatitis Flare risk change by treatment type and HBV state */
+		int numNewTreatmentInterruptions[SimContext::HBV_NUM_TREATMENTS][SimContext::HBV_POS_NUM];
+		/** Number alive and in HBV Care */
+		int numInHBVCare;
+		/** number alive and HBV LTFU */
+		int numHBVLTFU;
+		/** number alive and in HBV Care, having been lost and returned at least once */
+		int numInHBVCareEverRTC;
+		/** number HBV LTFU events this time period */
+		int numNewHBVLTFUEvents;
+		/** number of deaths this time period in people who were HBV LTFU */
+		int numHBVLTFUDeaths;
+		/** number HBV RTC events this time period */
+		int numNewHBVRTCEvents;
+		/** number alive with interrupted HBV treatment who now have a different Hepatitis Flare risk by treatment type and HBV positive state */
+		int numInFlareRiskPeriod[SimContext::HBV_NUM_TREATMENTS][SimContext::HBV_POS_NUM];
+		/** Number HIV-negative rolling for new Hepatitis Flares this month - for calculating incidence*/
+		int numAtRiskForNewFlareHIVNeg;
+		/** Number HIV-positive rolling for new Hepatitis Flares this month - for calculating incidence*/
+		int numAtRiskForNewFlareHIVPos;
+		/** number alive with current Hepatitis Flare by HBV state */
+		int numWithHepatitisFlare[SimContext::HBV_POS_NUM];
+		/** number starting a Hepatitis Flare this month by HBV state */
+		int numStartHepatitisFlare[SimContext::HBV_POS_NUM];
+		/** number stopping a Hepatitis Flare this month by HBV state */
+		int numStopHepatitisFlare[SimContext::HBV_POS_NUM];
+		/** number HIVneg starting their first ever Hepatitis Flare this month */
+		int numStartFirstFlareHIVNeg;
+		/** number HIVpos starting their first ever Hepatitis Flare this month */
+		int numStartFirstFlareHIVPos;
+		/** number alive with current Hepatitis Flare who are HIV negative */
+		int numWithHepatitisFlareHIVNeg;
+		/** number starting a Hepatitis Flare this month who are HIV negative */
+		int numStartHepatitisFlareHIVNeg;
+		/** number stopping a Hepatitis Flare this month who are HIV negative*/
+		int numStopHepatitisFlareHIVNeg;
+		/** number alive with current Hepatitis Flare who are HIV positive */
+		int numWithHepatitisFlareHIVPos;
+		/** number starting a Hepatitis Flare this month who are HIV positive */
+		int numStartHepatitisFlareHIVPos;
+		/** number stopping a Hepatitis Flare this month who are HIV positive*/
+		int numStopHepatitisFlareHIVPos;
+		/** number of HBsAg loss cases occurring during Hepatitis flares (flares end when HBsAg is lost)*/
+		int numHBsAgLossDuringFlare;
+		/** total HBV deaths and deaths stratified by HBV positive state */
+		int numDeathsHBV;
+		int numHBVDeathsHIVNeg[SimContext::HBV_POS_NUM];
+		int numHBVDeathsHIVPos[SimContext::HBV_POS_NUM];
+		/** Hepatitis Flare deaths and deaths from any cause during a flare */
+		int numDeathsHepFlareHIVNeg;
+		int numDeathsHepFlareHIVPos;
+		int numAllDeathsDuringHepFlare;
 
 		/** number alive at this time with CHRMs**/
 		int numAliveWithCHRMs;
@@ -1728,11 +1861,22 @@ public:
 		int dynamicNumHIVNegAtStartMonth;
 		/** Self Transmission Rate Multiplier calculated in dynamic transmission (for output)*/
         double dynamicSelfTransmissionMult;
+		/** Number of incident HIV infections by extended PrEP state and PrEP age category */
+		int numIncidentHIVInfectionsPrEPStateAge[SimContext::PREP_EXT_CARE_NUM][SimContext::PREP_AGE_CAT_NUM];
+		/** Number of incident HIV infections by extended PrEP state and whether people are within the PrEP dosing interval */
+		int numIncidentHIVInfectionsPrEPStateEff[SimContext::PREP_EXT_CARE_NUM][SimContext::PREP_EFF_NUM_STATES];
+		/** Number of incident HIV infections by HBV state */
+		int numIncidentHIVInfectionsHBVState[SimContext::HBV_NUM_STATES];
+		/** Number of incident HIV infections during Hepatitis Flares */
+		int numIncidentHIVInfectionsHepFlare;
 		/** Number of HIV-negative patients alive by HIV risk category*/
         int numAliveNegRisk[SimContext::HIV_BEHAV_NUM];
         /** Monthly probability of taking up PrEP for uninfected patients*/
         double probPrepUptake[SimContext::HIV_BEHAV_NUM];
-		
+		/** Number of HIV detections this month stratified by PrEP state before detection */
+		int numHIVDetectionsPrEPState[SimContext::PREP_CARE_NUM_STATES];
+		/** Number of HIV detections this month within a PrEP dose */
+		int numDetectedOnPrEP;
 		
 		/** Number of HIV detections this month stratified by method of detection */
 		int numHIVDetections[SimContext::HIV_DET_NUM];
@@ -1744,12 +1888,22 @@ public:
 		int numHIVTestsPerformedAtInitOffer;
 		/** Number of user-defined HIV tests performed this time period excluding initial offers at screening startup */
 		int numHIVTestsPerformedPostStartup;
+		/** Number of results returned from user-defined HIV tests this time period */
+		int numHIVTestsReturned;
 		/** Total cumulative number of user-defined HIV tests conducted since simulation start */
 		int cumulativeNumHIVTests;
 		/** Cumulative number tested with user-defined HIV tests at their initial test offer (Month 0 or when they reach the starting age)  */
 		int cumulativeNumHIVTestsAtInitOffer;
 		/** Cumulative number of user-defined HIV tests conducted post-startup month (excluded initial offers) */
 		int cumulativeNumHIVTestsPostStartup;
+		/** Cumulative number of results returned from user-defined HIV tests this time period */
+		int cumulativeNumHIVTestsReturned;
+		/** Number tested with user-defined HIV tests this time period by test number */
+		int numHIVTestsPerformedTestNum[SimContext::HIV_NUM_TESTS];
+		/** Number test results returned from user-defined HIV tests this time period by test number */
+		int numHIVTestsReturnedTestNum[SimContext::HIV_NUM_TESTS];
+		/** Number of people with indeterminate HIV test results being resolved this time period */
+		int numIndeterminateStatus;
 		
 		/** Number of incident Chrms stratified by chrm*/
 		int numIncidentCHRMs[SimContext::CHRM_NUM];
@@ -1916,6 +2070,8 @@ public:
 		double numTransmissions;
 		double numTransmissionsHVL[SimContext::HVL_NUM_STRATA];
 		double numTransmissionsRisk[SimContext::TRANSM_RISK_NUM];
+		/** number of transmissions per month amongst people within the duration of a PrEP dose */
+		double numTransmissionsOnPrEP;
 		/** number in each ART efficacy state */
 		int numARTEfficacyState[SimContext::ART_EFF_NUM_TYPES];
 		/** number with primary OIs, stratified by OI type */
@@ -1984,6 +2140,14 @@ public:
 		double costsEIDVisits;
 		/** Monthly PrEP costs */
 		double costsPrEP;
+		/** Monthly Major PrEP Toxicity costs */
+		double costsMajorPrEPToxTotal;
+		/** Monthly Minor PrEP Toxicity costs */
+		double costsMinorPrEPToxTotal;
+		/** Monthly Major PrEP Toxicity costs stratified by linked PrEP state */
+		double costsMajorPrEPTox[SimContext::PREP_CARE_NUM_STATES-1];
+		/** Monthly Minor PrEP Toxicity costs stratified by linked PrEP state */
+		double costsMinorPrEPTox[SimContext::PREP_CARE_NUM_STATES-1];
 		/** Monthly costs of HIV testing */
 		double costsHIVTests;
 		/** Monthly costs of miscellaneous HIV */
@@ -2003,15 +2167,39 @@ public:
 		/**costs due to adherence interventions*/
 		double costsInterventionStartup;
 		double costsInterventionMonthly;
+		/** costs related to healthcare for people with HBV off treatment */
+		double costsHBVUntreated;
+		/** costs related to healthcare for people with HBV while on treatment */
+		double costsHBVTreated;
+		/** costs related to Hepatitis Flares for people on treatment */
+		double costsHepFlareTreated;
+		/** costs related to Hepatitis Flares for people off treatment */
+		double costsHepFlareUntreated;
+		/** current costs of regular HBV treatment regimens (not PrEP or ART) */
+		double HBVTreatmentCosts;
 
 		/** Monthly costs total */
 		double totalMonthlyCohortCosts;
 		/** Monthly TB costs total */
 		double totalMonthlyTBCohortCosts;
-		/** Monthly Chronic OI costs total */
-		double totalMonthlyChronicOICohortCosts;
 		/** Total discounted costs stratified by cost type */
 		double totalMonthlyCohortCostsType[SimContext::COST_NUM_TYPES];
+		/** ART and true CD4-stratified OI, death, and routine care costs */
+		/** costs related to acute OIs, stratified by treated/untreated, true CD4 and on/off ART */
+		double costsUntreatedOICD4[SimContext::CD4_NUM_STRATA];
+		double costsUntreatedOIOnART;
+		double costsUntreatedOIOffART;
+		double costsTreatedOICD4[SimContext::CD4_NUM_STRATA];
+		double costsTreatedOIOnART;
+		double costsTreatedOIOffART;
+		/** costs related to death, stratified by true CD4 and on/off ART */
+		double costsDeathCD4[SimContext::CD4_NUM_STRATA];
+		double costsDeathOnART;
+		double costsDeathOffART;
+		/** costs related to acute OIs, stratified by true CD4 and on/off ART */
+		double costsRoutineCareCD4[SimContext::CD4_NUM_STRATA];
+		double costsRoutineCareOnART;
+		double costsRoutineCareOffART;
 		/** costs of prophylaxis, stratified by OI type x proph line */
 		double costsProph[SimContext::OI_NUM][SimContext::PROPH_NUM];
 		/** costs of ART, stratified by ART line */
@@ -2027,14 +2215,64 @@ public:
 		double cumulativeHIVTestingCosts;
 		double cumulativeHIVMiscCosts;
 
-		/** Number on PrEP */
+		/** Number within a PrEP dosing duration by risk level */
 		int numOnPrEP[SimContext::HIV_BEHAV_NUM];
+		/** Number linking to PrEP care after model entry by risk level */
+		int numLinkToPrEPCare[SimContext::HIV_BEHAV_NUM];
+		/** Number re-linking to PrEP care after clearing false positive flag by risk level */
+		int numRelinkToPrEPCare[SimContext::HIV_BEHAV_NUM];
+		/** Number of people going LTFU for PrEP this time period by risk level */
+		int numNewlyPrEPLTFU[SimContext::HIV_BEHAV_NUM];
+		/** Number HIV+ within a PrEP dosing duration by incid (0) vs prev (1) */
+		int numOnPrEPHIVPos[2];
+		/** Number HIV+ linking to PrEP care after model entry by incid (0) vs prev (1) */
+		int numLinkToPrEPCareHIVPos[2];
+		/** Number HIV+ re-linking to PrEP care after (falsely) clearing false positive flag by incid (0) vs prev (1) */
+		int numRelinkToPrEPCareHIVPos[2];
+		/** Number of HIV+ people going LTFU for PrEP this time period by incid (0) vs prev (1) */
+		int numNewlyPrEPLTFUHIVPos[2];
+		/** Number alive by PrEP care state */
+		int numAlivePrEPState[SimContext::PREP_EXT_CARE_NUM];
+		/** Number alive in PrEP pauses (in care but no new doses) */
+		int numAlivePrEPPaused;
+		/** Number stopping PrEP this month by PrEP care state after stopping - the on-PrEP and never PrEP states are included to prevent indexing errors but should never be incremented or output */
+		unsigned int numStoppingPrEP[SimContext::PREP_CARE_NUM_STATES];
+		/** Number of people returning to PrEP care this time period by LTFU stage */
+		int numPrEPRTC[SimContext::PREP_LTFU_STAGE_NUM];
+
+		/** Number with Major PrEP Toxicity */
+		int numWithMajPrEPTox;
+		/** Number with Minor PrEP Toxicity */
+		int numWithMinPrEPTox;
+		/** Number starting Major PrEP Toxicity this month */
+		int numStartingMajPrEPTox;
+		/** Number starting Minor PrEP Toxicity this month */
+		int numStartingMinPrEPTox;
+		/** Number Stopping Major PrEP Toxicity this month */
+		int numStoppingMajPrEPTox;
+		/** Number Stopping Minor PrEP Toxicity this month */
+		int numStoppingMinPrEPTox;
+		/** Number with Major PrEP Toxicity by PrEP toxicity age category */
+		int numWithMajPrEPToxAgeCat[SimContext::PREP_AGE_CAT_NUM];
+		/** Number with Minor PrEP Toxicity by PrEP toxicity age category */
+		int numWithMinPrEPToxAgeCat[SimContext::PREP_AGE_CAT_NUM];
+		/** Number starting Major PrEP Toxicity this month by PrEP toxicity age category */
+		int numStartingMajPrEPToxAgeCat[SimContext::PREP_AGE_CAT_NUM];
+		/** Number starting Minor PrEP Toxicity this month by PrEP toxicity age category */
+		int numStartingMinPrEPToxAgeCat[SimContext::PREP_AGE_CAT_NUM];
+		/** Number Stopping Major PrEP Toxicity this month by PrEP toxicity age category */
+		int numStoppingMajPrEPToxAgeCat[SimContext::PREP_AGE_CAT_NUM];
+		/** Number Stopping Minor PrEP Toxicity this month by PrEP toxicity age category */
+		int numStoppingMinPrEPToxAgeCat[SimContext::PREP_AGE_CAT_NUM];
+		
 		/** Number of Incident Toxicities by ART, Subregimen, Tox Type, Tox-Num**/
 		int incidentToxicities[SimContext::ART_NUM_LINES][SimContext::ART_NUM_SUBREGIMENS][SimContext::ART_NUM_TOX_SEVERITY][SimContext::ART_NUM_TOX_PER_SEVERITY];
 		/** Number of Prevalent Chronic Toxicities by ART, Subregimen, Tox-Num**/
 		int prevalentChronicToxicities[SimContext::ART_NUM_LINES][SimContext::ART_NUM_SUBREGIMENS][SimContext::ART_NUM_TOX_PER_SEVERITY];
 		/** Number on ART, stratified by ART line */
 		int numOnART[SimContext::ART_NUM_LINES];
+		/** Number on each ART line who are not INSTI eligible */
+		int numOnARTNotINSTIEligible[SimContext::ART_NUM_LINES];
 		/** Number of HIV+ in_care who are pre-ART */
 		int numInCarePreART;
 		/** Number of HIV+ in care who are post-ART */
@@ -2101,10 +2339,11 @@ public:
 	const OverallSurvival *getOverallSurvival();
 	const OverallCosts *getOverallCosts();
 	const TBStats *getTBStats();
-	const ChronicOIStats *getChronicOIStats();
+	const HBVStats *getHBVStats();
 	const LTFUStats *getLTFUStats();
 	const ProphStats *getProphStats();
 	const ARTStats *getARTStats();
+	const DiscountFactor *getDiscountFactor(int timePeriod);
 	const TimeSummary *getTimeSummary(unsigned int timePeriod);
 	const OrphanStats * getOrphanStats(unsigned int timePeriod);
 
@@ -2112,6 +2351,7 @@ public:
 	void initRunStats(bool isDynamic);
 	void finalizeStats();
 	void writeStatsFile();
+	void logRandomSeed(long randSeed);
 
 private:
 	/** Pointer to the associated simulation context */
@@ -2147,7 +2387,7 @@ private:
 	/** Statistics subclass object */
 	TBStats tbStats;
 	/** Statistics subclass object */
-	ChronicOIStats chronicOIStats;
+	HBVStats hbvStats;
 	/** Statistics subclass object */
 	LTFUStats ltfuStats;
 	/** Statistics subclass object */
@@ -2157,6 +2397,8 @@ private:
 	/** vector of PatientSummary objects for all cohorts in this context,
 	//	uses actual object sinces subclass only contains 3 native type members, copy is cheap */
 	vector<PatientSummary> patients;
+	/** vector of discount multipliers to use for all patients */
+	vector<DiscountFactor *> discountFactors;
 	/** vector of TimeSummary object for each month/year time period,
 	//	use pointer to object since subclass is complex and copy would be expensive */
 	vector<TimeSummary *> timeSummaries;
@@ -2174,12 +2416,15 @@ private:
 	void initOverallSurvival();
 	void initOverallCosts();
 	void initTBStats();
-	void initChronicOIStats();
+	void initHBVStats();
 	void initLTFUStats();
 	void initProphStats();
 	void initARTStats();
+	void initDiscountFactor();
 	void initTimeSummary(TimeSummary *currTime, bool isDynamic = false);
 	void initOrphanStats(OrphanStats *currTime);
+	/* Adding a DiscountFactor object for this month if one does not exist yet */
+	void addDiscountFactor(unsigned int timePeriod);
 
 	/* Functions to finalize aggregate statistics before printing out */
 	void finalizePopulationSummary();
@@ -2192,7 +2437,7 @@ private:
 	void finalizeOverallSurvival();
 	void finalizeOverallCosts();
 	void finalizeTBStats();
-	void finalizeChronicOIStats();
+	void finalizeHBVStats();
 	void finalizeLTFUStats();
 	void finalizeProphStats();
 	void finalizeARTStats();
@@ -2209,7 +2454,7 @@ private:
 	void writeOverallSurvival();
 	void writeOverallCosts();
 	void writeTBStats();
-	void writeChronicOIStats();
+	void writeHBVStats();
 	void writeLTFUStats();
 	void writeProphStats();
 	void writeARTStats();
@@ -2268,9 +2513,9 @@ inline const RunStats::TBStats *RunStats::getTBStats() {
 	return &tbStats;
 }
 
-/** \brief getChronicOIStats returns a const pointer to the ChronicOIStats object */
-inline const RunStats::ChronicOIStats *RunStats::getChronicOIStats() {
-	return &chronicOIStats;
+/** \brief getHBVStats returns a const pointer to the HBVStats object */
+inline const RunStats::HBVStats *RunStats::getHBVStats() {
+	return &hbvStats;
 }
 
 /** \brief getLTFUStats returns a const pointer to the LTFUStats object */
@@ -2286,6 +2531,11 @@ inline const RunStats::ProphStats *RunStats::getProphStats() {
 /** \brief getARTStats returns a const pointer to the ArtStats object */
 inline const RunStats::ARTStats *RunStats::getARTStats() {
 	return &artStats;
+}
+
+/** \brief getDiscountFactor returns a const pointer to the specified DiscountFactor object */
+inline const RunStats::DiscountFactor *RunStats::getDiscountFactor(int timePeriod) {
+	return discountFactors[timePeriod];
 }
 
 /** \brief getTimeSummary returns a const pointer to the specified TimeSummary object,

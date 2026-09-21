@@ -39,8 +39,8 @@ void CD4TestUpdater::performMonthlyUpdates() {
 			scheduleEmergencyClinicVisit(SimContext::EMERGENCY_TEST, patient->getGeneralState()->monthNum);
 			performTest = true;
 	}
-	/** Check for conditions for an initial ART test or repeat test after failure */
-	if (patient->getARTState()->isOnART) {
+	/** If no CD4 test is scheduled, check conditions for an initial ART test or repeat test after failure */
+	else if (patient->getARTState()->isOnART) {
 		int artLineNum = patient->getARTState()->currRegimenNum;
 		if (patient->getPedsState()->ageCategoryPediatrics>=SimContext::PEDS_AGE_LATE){
 			const SimContext::TreatmentInputs::ARTFailPolicy &failART = simContext->getTreatmentInputs()->failART[artLineNum];
@@ -68,10 +68,13 @@ void CD4TestUpdater::performMonthlyUpdates() {
 						performTest = true;
 			}
 		}
-
+		//In this block the only way performTest can be true is if they are checking for ART failure; trace that before proceeding to the last possibility, which is HVL tests at regimen start
+		if(performTest && patient->getGeneralState()->tracingEnabled){
+			tracer->printTrace(1, "  %d Attempting to confirm ART failure after %d failed CD4 test(s) and %d OI event(s);\n", patient->getGeneralState()->monthNum, patient->getARTState()->numFailedCD4Tests, patient->getARTState()->numFailedOIs);
+		}
 		if (patient->getGeneralState()->monthNum - patient->getARTState()->monthOfCurrRegimenStart < simContext->getTreatmentInputs()->numARTInitialCD4Tests)
 			performTest = true;
-	}
+	} // end if this is not the month of a scheduled CD4 test
 	if (!performTest)
 		return;
 

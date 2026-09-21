@@ -90,7 +90,6 @@ void CostStats::initAllStats() {
 				allStats[i][j][k].costsART = 0.0;
 				allStats[i][j][k].costsOIProph = 0.0;
 				allStats[i][j][k].costsTBProph = 0.0;
-				allStats[i][j][k].costsChronicOIProph = 0.0;
 				allStats[i][j][k].costsCD4Testing = 0.0;
 				allStats[i][j][k].costsHVLTesting = 0.0;
 				allStats[i][j][k].costsInterventionStartup = 0.0;
@@ -99,9 +98,7 @@ void CostStats::initAllStats() {
 				allStats[i][j][k].costsRoutineCare = 0.0;
 				allStats[i][j][k].costsGeneralMedicine = 0.0;
 				allStats[i][j][k].costsOITreatment = 0.0;
-				allStats[i][j][k].costsAcuteOIUntreated = 0.0;
-				allStats[i][j][k].costsChronicOIClinicVisits = 0.0;
-				allStats[i][j][k].costsChronicOIUntreated = 0.0;
+				allStats[i][j][k].costsOIUntreated = 0.0;
 				allStats[i][j][k].costsToxicity = 0.0;
 				allStats[i][j][k].costsDeath = 0.0;
 				allStats[i][j][k].costsHIVScreeningTests = 0.0;
@@ -109,7 +106,6 @@ void CostStats::initAllStats() {
 				allStats[i][j][k].costsLabStagingTests = 0.0;
 				allStats[i][j][k].costsLabStagingMisc = 0.0;
 				allStats[i][j][k].costsTBTreatment = 0.0;
-				allStats[i][j][k].costsChronicOITreatmentRegimens = 0.0;
 				for (int l = 0; l < SimContext::COST_NUM_TYPES; l++){
 					allStats[i][j][k].costsCD4TestingCategory[l] = 0.0;
 					allStats[i][j][k].costsHVLTestingCategory[l] = 0.0;
@@ -117,9 +113,7 @@ void CostStats::initAllStats() {
 					allStats[i][j][k].costsRoutineCareCategory[l] = 0.0;
 					allStats[i][j][k].costsGeneralMedicineCategory[l] = 0.0;
 					allStats[i][j][k].costsOITreatmentCategory[l] = 0.0;
-					allStats[i][j][k].costsAcuteOIUntreatedCategory[l] = 0.0;
-					allStats[i][j][k].costsChronicOIClinicVisitCategory[l] = 0.0;
-					allStats[i][j][k].costsChronicOIUntreatedCategory[l] = 0.0;
+					allStats[i][j][k].costsOIUntreatedCategory[l] = 0.0;
 					allStats[i][j][k].costsDeathCategory[l] = 0.0;
 				}
 			}
@@ -134,7 +128,6 @@ void CostStats::initEventStats() {
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++){
 			eventStats[j][k].numToxicityCases = 0;
 			eventStats[j][k].numTBInfections = 0;
-			eventStats[j][k].numChronicOIInfections = 0;
 			eventStats[j][k].numOIEvents = 0;
 			eventStats[j][k].numDeaths = 0;
 			eventStats[j][k].numCD4Tests = 0;
@@ -239,7 +232,7 @@ void CostStats::writeAllStats(SimContext::COST_REPORT_DISCOUNT disc) {
 			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsART);
 
 		//OI proph costs
-		fprintf(costStatsFile, "\n\tAcute OI Prophylaxis Costs");
+		fprintf(costStatsFile, "\n\tOI Prophylaxis Costs");
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
 			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsOIProph);
 
@@ -247,11 +240,6 @@ void CostStats::writeAllStats(SimContext::COST_REPORT_DISCOUNT disc) {
 		fprintf(costStatsFile, "\n\tTB Prophylaxis Costs");
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
 			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsTBProph);
-
-		//Chronic OI proph costs
-		fprintf(costStatsFile, "\n\tChronic OI Prophylaxis Costs");
-		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsChronicOIProph);		
 
 		//Intervention costs
 		fprintf(costStatsFile, "\n\tIntervention Startup Costs");
@@ -318,45 +306,26 @@ void CostStats::writeAllStats(SimContext::COST_REPORT_DISCOUNT disc) {
 		}
 
 		//Acute OI Treatment
-		fprintf(costStatsFile, "\n\tAcute OI Treatment Costs");
+		fprintf(costStatsFile, "\n\tOI Treatment Costs");
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
 			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsOITreatment);
 
 		for (int l = 0; l < SimContext::COST_NUM_TYPES; l++){
-			fprintf(costStatsFile, "\n\tAcute OI Treatment Costs %s", SimContext::COST_TYPES_STRS[l]);
+			fprintf(costStatsFile, "\n\tOI Treatment Costs %s", SimContext::COST_TYPES_STRS[l]);
 			for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
 				fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsOITreatmentCategory[l]);
 		}
 
 		fprintf(costStatsFile, "\n\tUntreated Acute OI Costs");
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsAcuteOIUntreated);
+			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsOIUntreated);
 
 		for (int l = 0; l < SimContext::COST_NUM_TYPES; l++){
 			fprintf(costStatsFile, "\n\tUntreated Acute OI Costs %s", SimContext::COST_TYPES_STRS[l]);
 			for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-				fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsAcuteOIUntreatedCategory[l]);
+				fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsOIUntreatedCategory[l]);
 		}
 
-		// Chronic OI Clinic Visits
-		fprintf(costStatsFile, "\n\tChronic OI Clinic Visit Costs");
-		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsChronicOIClinicVisits);
-
-		for (int l = 0; l < SimContext::COST_NUM_TYPES; l++){
-			fprintf(costStatsFile, "\n\tChronic OI Clinic Visit Costs %s", SimContext::COST_TYPES_STRS[l]);
-			for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-				fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsChronicOIClinicVisitCategory[l]);
-		}
-		fprintf(costStatsFile, "\n\tUntreated Chronic OI Costs (%s State Only)", SimContext::CHRONIC_OI_STATE_STRS[SimContext::CHRONIC_OI_STATE_ACTIVE]);
-		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsChronicOIUntreated);
-
-		for (int l = 0; l < SimContext::COST_NUM_TYPES; l++){
-			fprintf(costStatsFile, "\n\tUntreated Chronic OI Costs %s (%s State Only)", SimContext::COST_TYPES_STRS[l], SimContext::CHRONIC_OI_STATE_STRS[SimContext::CHRONIC_OI_STATE_ACTIVE]);
-			for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-				fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsChronicOIUntreatedCategory[l]);
-		}
 
 		//Toxicity Costs
 		fprintf(costStatsFile, "\n\tToxicity Costs");
@@ -391,14 +360,11 @@ void CostStats::writeAllStats(SimContext::COST_REPORT_DISCOUNT disc) {
 			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsLabStagingMisc);
 
 		//TB Treatment Costs
-		fprintf(costStatsFile, "\n\tTB Treatment Drug Cost");
+		fprintf(costStatsFile, "\n\tTB Treatment Cost");
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
 			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsTBTreatment);
 
-		//Chronic OI Treatment Costs
-		fprintf(costStatsFile, "\n\tChronic OI Treatment Drug Cost");
-		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsChronicOITreatmentRegimens);
+
 	}
 }/* End writeAllStats */
 
@@ -420,13 +386,8 @@ void CostStats::writeEventStats() {
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
 			fprintf(costStatsFile, "\t%d", eventStats[j][k].numTBInfections);
 
-		//Chronic OI Events
-		fprintf(costStatsFile, "\n\tChronic OI Event Quantity");
-		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-			fprintf(costStatsFile, "\t%d", eventStats[j][k].numChronicOIInfections);
-
 		//OI Events
-		fprintf(costStatsFile, "\n\tAcute OI Event Quantity");
+		fprintf(costStatsFile, "\n\tOI Event Quantity");
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
 			fprintf(costStatsFile, "\t%d", eventStats[j][k].numOIEvents);
 

@@ -138,14 +138,31 @@ void TBDiseaseUpdater::performMonthlyUpdates() {
 				probTBDeath = simContext->getTBInputs()->probDeathActiveExtraPulmHIVPos[cd4Strata];
 		}
 
-		//Modify by protection from treatment if on treatment or recently stopped treatment early while in the Active TB state
-		if(patient->getTBState()->isOnTreatment || patient->getTBState()->isOnEmpiricTreatment
-			|| (patient->getTBState()->hasIncompleteTreatment && patient->getGeneralState()->monthNum <= patient->getTBState()->monthOfMortEfficacyStop)){
-			if(patient->getTBState()->treatmentSuccess){
-				probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentSuccess);
+		//Modify by protection from treatment if applicable
+		if(patient->getTBState()->hasIncompleteTreatment ){
+			if(patient->getGeneralState()->monthNum <= patient->getTBState()->monthOfMortEfficacyStop){
+				if(patient->getTBState()->treatmentSuccess){
+					probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentSuccess);
+				}
+				else{
+					probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentFailure);
+				}	
 			}
-			else{
-				probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentFailure);
+		} 
+		else{
+			bool onTreatment = patient->getTBState()->isOnTreatment|| patient->getTBState()->isOnEmpiricTreatment;
+			bool treatmentSuccess = false;
+
+			if (patient->getTBState()->isOnTreatment && patient->getTBState()->treatmentSuccess)
+				treatmentSuccess = true;
+			if (patient->getTBState()->isOnEmpiricTreatment && patient->getTBState()->empiricTreatmentSuccess)
+				treatmentSuccess = true;
+
+			if (onTreatment){
+				if(treatmentSuccess)
+					probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentSuccess);
+				else
+					probTBDeath = CepacUtil::probRateMultiply(probTBDeath, simContext->getTBInputs()->mortMultTreatmentFailure);
 			}
 		}
 
@@ -217,7 +234,7 @@ void TBDiseaseUpdater::rollForTBActivation() {
 		int decayPeriod = tbInputs->tbProphInputs[recentProphNum].decayPeriodActivation[tbStrain];
 
 	 	if(patient->getGeneralState()->monthNum <= patient->getTBState()->monthOfProphStop + effHorizon + decayPeriod ){
-		double efficacy;
+			double efficacy;
 			if(patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG)
 				efficacy = tbInputs->tbProphInputs[recentProphNum].efficacyActivationHIVNeg[tbStrain][1];
 			else
@@ -368,10 +385,10 @@ void TBDiseaseUpdater::rollForInfection(SimContext::TB_STATE tbState) {
 
 	int ageCat = getAgeCategoryTBInfection(patient->getGeneralState()->ageMonths);
 	if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG){
-		probInfect = tbInputs->probTBInfectionHIVNeg[ageCat];
+		probInfect = tbInputs->probInfectionHIVNeg[ageCat];
 	}
 	else{
-		probInfect = tbInputs->probTBInfectionHIVPos[cd4Strata][ageCat];
+		probInfect = tbInputs->probInfectionHIVPos[cd4Strata][ageCat];
 	}
 
 	// Apply rate multiplier for TB state
@@ -393,14 +410,14 @@ void TBDiseaseUpdater::rollForInfection(SimContext::TB_STATE tbState) {
 				efficacy = tbInputs->tbProphInputs[prophNum].efficacyReinfectionHIVNeg[tbStrain][0];
 			else
 				efficacy = tbInputs->tbProphInputs[prophNum].efficacyReinfectionHIVPos[tbStrain][cd4Strata][0];
-		}
+		}		
 		probInfect = CepacUtil::probRateMultiply(probInfect, 1 - efficacy);
 	}
 	else if (patient->getTBState()->hasCompletedProph){
 		int effHorizon;
 		int decayPeriod;
 		int recentProphNum = patient->getTBState()->mostRecentProphNum;
-
+		
 		if(!patient->getTBState()->hasTrueHistoryTB){
 			effHorizon = tbInputs->tbProphInputs[recentProphNum].monthsOfEfficacyInfection;
 			decayPeriod = tbInputs->tbProphInputs[recentProphNum].decayPeriodInfection;
@@ -549,13 +566,13 @@ void TBDiseaseUpdater::rollForRelapse(SimContext::TB_STATE tbState) {
 	float treatMult = 1.0;
 	if (patient->getTBState()->hasStoppedTreatmentOrEmpiric){
 		timeSinceTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentOrEmpiricStop;
-		timeSinceInitTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfInitialTreatmentStop;
-	}
+			timeSinceInitTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfInitialTreatmentStop;
+		}
 
 	// Check whether they are within the duration for the treatment relapse rate multiplier
-		int treatNum = patient->getTBState()->mostRecentTreatNum;
-		if(timeSinceTreatment <= tbInputs->TBTreatments[treatNum].relapseMultDuration){
-			treatMult = tbInputs->TBTreatments[treatNum].relapseMult;
+	int treatNum = patient->getTBState()->mostRecentTreatNum;
+	if(timeSinceTreatment <= tbInputs->TBTreatments[treatNum].relapseMultDuration){
+		treatMult = tbInputs->TBTreatments[treatNum].relapseMult;
 	}
 
 	if (patient->getDiseaseState()->infectedHIVState != SimContext::HIV_INF_NEG){

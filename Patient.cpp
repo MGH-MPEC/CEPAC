@@ -27,7 +27,7 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 		chrmsUpdater(this),
 		drugToxicityUpdater(this),
 		tbDiseaseUpdater(this),
-		chronicOIUpdater(this),
+		hbvDiseaseUpdater(this),
 		acuteOIUpdater(this),
 		mortalityUpdater(this),
 		cd4HVLUpdater(this),
@@ -38,7 +38,7 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 		hvlTestUpdater(this),
 		clinicVisitUpdater(this),
 		tbClinicalUpdater(this),
-		chronicOIClinicalUpdater(this),
+		hbvClinicalUpdater(this),
 		endMonthUpdater(this)
 {
 	//Determine if Age and Gender and Incident Case status are input defined rather than drawn from a distribution
@@ -56,16 +56,26 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 	this->tbState.hasTrueHistoryTB = false;
 	this->tbState.observedHistActiveTBAtEntry = false;
 	this->tbState.hadProph = false;
-	this->chronicOIState.hasTrueHistoryChronicOI = false;
-	this->chronicOIState.hasObservedHistChronicOI = false;
-	this->chronicOIState.observedHistChronicOIAtEntry = false;
-	this->chronicOIState.hadProph = false;
+
+	// initializing here because people can be placed on PrEP in the HIV initial updates 
+	this->hbvState.isOnTreatment = false;
+
+	// Initializing this here for the time being - set up function later
+	this->hbvState.hasHepatitisFlare = false;
+	this->hbvState.everHadHepFlare = false;
+
 	this->diseaseState.hasDrawnPatientSpecificCD4Decline = false;
 	this->monitoringState.hasScheduledCD4Test = false;
 	this->monitoringState.hasScheduledHVLTest = false;
 	this->monitoringState.hasObservedCD4 = false;
 	this->monitoringState.hasObservedCD4Percentage = false;
 	this->monitoringState.hasObservedCD4NonLabStaging = false;
+	this->monitoringState.routineTest.isPending = false;
+	this->monitoringState.prepScreeningTest.isPending = false;
+	this->monitoringState.routineTestFollowUp.isPending = false;
+	this->monitoringState.prepScreeningFollowUp.isPending = false;
+	this->monitoringState.everResetFalsePosResult = false;
+	this->monitoringState.monthOfFalsePositiveResult = SimContext::NOT_APPL;
 
 	//Clear vectors
 	this->pedsState.eidPendingTestResults.clear();
@@ -76,7 +86,7 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 	chrmsUpdater.performInitialUpdates();
 	drugToxicityUpdater.performInitialUpdates();
 	tbDiseaseUpdater.performInitialUpdates();
-	chronicOIUpdater.performInitialUpdates();
+	hbvDiseaseUpdater.performInitialUpdates();
 	acuteOIUpdater.performInitialUpdates();
 	mortalityUpdater.performInitialUpdates();
 	cd4HVLUpdater.performInitialUpdates();
@@ -87,7 +97,7 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 	hvlTestUpdater.performInitialUpdates();
 	clinicVisitUpdater.performInitialUpdates();
 	tbClinicalUpdater.performInitialUpdates();
-	chronicOIClinicalUpdater.performInitialUpdates();
+	hbvClinicalUpdater.performInitialUpdates();
 	endMonthUpdater.performInitialUpdates();
 }
 
@@ -116,7 +126,7 @@ void Patient::simulateMonth() {
 	}
 
 	tbDiseaseUpdater.performMonthlyUpdates();
-	chronicOIUpdater.performMonthlyUpdates();
+	hbvDiseaseUpdater.performMonthlyUpdates();
 	mortalityUpdater.performMonthlyUpdates();
 
 	if (!diseaseState.isAlive) {
@@ -140,7 +150,7 @@ void Patient::simulateMonth() {
 		clinicVisitUpdater.performMonthlyUpdates();
 	}
 	tbClinicalUpdater.performMonthlyUpdates();
-	chronicOIClinicalUpdater.performMonthlyUpdates();
+	hbvClinicalUpdater.performMonthlyUpdates();
 	endMonthUpdater.performMonthlyUpdates();
 
 } /* end SimulateMonth */

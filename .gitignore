@@ -11,7 +11,6 @@
 
 # Tests #
 /test/**
-*.in_debug
 
 # Resources #
 /rsc/**
@@ -19,6 +18,7 @@
 # Excel #
 *.xls
 *.xlsx
+*.xlsm
 
 # IN/OUT #
 *.in
@@ -27,4 +27,8 @@
 *.orph
 *.txt
 /results/**
+/results*/**
+
+# Debugging files
+*.in_debug
 

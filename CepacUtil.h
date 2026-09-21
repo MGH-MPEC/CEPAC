@@ -43,7 +43,7 @@ public:
 	static void getTimeString(char *buffer, int bufsize);
 
 	/* Functions and state variables for generating uniform and gaussian random numbers */
-	static void setRandomSeedType(bool useTimeSeed);
+	static long setRandomSeedType(bool useTimeSeed);
 	static void setFixedSeed(Patient *patient);
 	static double getRandomDouble(int callSiteId, Patient *patient);
 	static double getRandomGaussian(double mean, double stdDev, int callSiteId, Patient *patient);
@@ -69,12 +69,20 @@ public:
  *
  * \param useTimeSeed a boolean that determines whether to use fixed or random seed: if true, use random, else use fixed
  **/
-inline void CepacUtil::setRandomSeedType(bool useTimeSeed) {
+inline long CepacUtil::setRandomSeedType(bool useTimeSeed) {
 	useRandomSeedByTime = useTimeSeed;
-	if (useRandomSeedByTime)
-		mtRand.seed((unsigned int) time(0));
-	else
+	if (useRandomSeedByTime){
+		// time_t seconds;
+		// time(&seconds);
+		struct timeval localTime;
+		gettimeofday(&localTime, NULL); 
+		mtRand.seed(localTime.tv_sec*1000000 + localTime.tv_usec);
+		return localTime.tv_sec*1000000 + localTime.tv_usec;
+	}
+	else{
 		mtRand.seed(8675309);
+		return 8675309;
+	}
 } /* end setRandomSeedType */
 
 /** \brief setfixed seed type sets the seed using the patient number
@@ -187,7 +195,7 @@ inline double CepacUtil::probToLogit(double prob) {
  * \return a double representing the equivalent probability
  **/
 inline double CepacUtil::logitToProb(double logit) {
-	return 1 / (1 + exp(-1 * logit));
+	return 1 / (1 + exp(0 - logit));
 }
 
 /** \brief probLogitAdjustment takes a probability and adjusts it by a given logit by converting the probability to a logit, summing the logits together, and converting back to a probability

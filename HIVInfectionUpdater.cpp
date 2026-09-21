@@ -291,7 +291,8 @@ void HIVInfectionUpdater::performInitialUpdates() {
 	else {
 		if (infectedState == SimContext::HIV_INF_ACUTE_SYN) {
 			SimContext::CD4_STRATA cd4Strata = patient->getDiseaseState()->currTrueCD4Strata;
-			hvlDist = simContext->getHIVTestInputs()->initialAcuteHVLDistribution[cd4Strata];
+			// People with prevalent HIV cannot be on PrEP at entry, so use the off-PrEP dist
+			hvlDist = simContext->getHIVTestInputs()->initialAcuteHVLDistribution[0][cd4Strata];
 		}
 		else if (infectedState == SimContext::HIV_INF_ASYMP_CHR_POS) {
 			SimContext::CD4_STRATA cd4Strata = patient->getDiseaseState()->currTrueCD4Strata;
@@ -326,23 +327,7 @@ void HIVInfectionUpdater::performInitialUpdates() {
 		randNum -= distValue;
 	}
 	setTransmRiskCategory(transmRisk);
-
-	setInitialPrEPParams();
-	/** Roll for initially on PrEP if age eligible */
-	if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG &&
-			simContext->getHIVTestInputs()->enableHIVTesting && simContext->getHIVTestInputs()->enablePrEP && !patient->getGeneralState()->isPediatric && (simContext->getHIVTestInputs()->HIVRegularTestingStopAge == SimContext::NOT_APPL || patient->getGeneralState()->ageMonths <= simContext->getHIVTestInputs()->HIVRegularTestingStopAge)){
-		randNum =  CepacUtil::getRandomDouble(60055, patient);
-		SimContext::HIV_BEHAV risk = patient->getMonitoringState()->isHighRiskForHIV?SimContext::HIV_BEHAV_HI:SimContext::HIV_BEHAV_LO;
-		if (randNum < simContext->getHIVTestInputs()->PrEPInitialDistribution[risk]){
-			setPrEP(true);
-			incrementCostsPrEP(simContext->getHIVTestInputs()->costPrEPInitial[risk], 1.0);
-		}
-		else{
-			setPrEP(false);
-		}
-	}
-	else
-		setPrEP(false);
+	setInitialPrEPState();
 } /* end performInitialUpdates */
 
 /** \brief performMonthlyUpdates perform all of the state and statistics updates for a simulated month */
@@ -355,11 +340,14 @@ void HIVInfectionUpdater::performMonthlyUpdates() {
 	if (patient->getGeneralState()->isAdolescent){
 		performAdolescentDiseaseUpdates();
 	}
-	/** determines if HIV negative patients become infected  by calling HIVInfectionUpdater::performHIVNegativeUpdates() */
+	/** If the patient was ever PrEP eligible, perform PrEP program updates */
+	if(!patient->getMonitoringState()->isDetectedHIVPositive || patient->getPrEPState()->careState != SimContext::PREP_CARE_UNLINKED){
+		performPrEPUpdates();
+	}	
+	/** determines if HIV negative patients get HIV by calling HIVInfectionUpdater::performHIVNegativeUpdates() */
 	if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG) {
 		performHIVNegativeUpdates();
 	}
-
 	/** Perform acute to chronic transition if this should occur this month by calling HIVInfectionUpdater::performAcuteToChronicHIVUpdates() */
 	if ((patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_ACUTE_SYN) &&
 		(patient->getDiseaseState()->monthOfAcuteToChronicHIV == patient->getGeneralState()->monthNum)) {
@@ -367,78 +355,258 @@ void HIVInfectionUpdater::performMonthlyUpdates() {
 	}
 } /* end performMonthlyUpdates */
 
+/** \brief performPrEPUpdates checks for changes in PrEP care state for people who are PrEP eligible or have a PrEP history.
+ PrEP stops are triggered at the start and PrEP starts are triggered at the end, to ensure proper ordering of events (described below).
+ * - If they have major or minor toxicity, check for toxicity stop and PrEP stop due to major tox
+ * - Update PrEP adherence for those on PrEP who are due for an update (PrEP start/restart also triggers an update)
+ * - Rolls for LTFU if on PrEP - happens before new toxicities to ensure tox doesn't stop immediately (due to PrEP stop)
+ * - If they have PrEP efficacy, check for efficacy stop. 
+ * - If they still have PrEP efficacy and did not just stop a major/minor tox this month, roll for new major/minor tox.
+ * - If scheduled to start/restart PrEP, do that now
+ * - Give a PrEP dose if one is scheduled
+ * - Roll for initial PrEP start /RTC happens in the HIVTestingUpdater to allow screening tests and to minimize the probability of detection or death between pre-PrEP screening and PrEP start
+ * 
+*/
+void HIVInfectionUpdater::performPrEPUpdates() {
+	if (!simContext->getHIVTestInputs()->enablePrEP || !simContext->getHIVTestInputs()->enableHIVTesting){
+		return;
+	}
+
+	bool stopMajTox = false;
+	bool stopMinTox = false;
+	// If patient has Major PrEP Toxicity this month
+	if (patient->getPrEPState()->hasMajorPrEPTox) {
+		int ageCat = patient->getGeneralState()->ageCategoryPrEP;
+		// Calculate number of months on Major Tox due to PrEP
+		int monthsOnMajPrEPTox = patient->getGeneralState()->monthNum - patient->getPrEPState()->monthOfMajPrEPToxStart;
+		// If stopPrEPAtMajorTox is true and the patient is currently on PrEP, stop PrEP if there is major toxicity
+		// If it happens while LTFU and they still have major tox at RTC, they will stop then - it needs to be observed. 
+		if (simContext->getHIVTestInputs()->stopPrEPAtMajorTox[ageCat] && patient->getPrEPState()->careState < SimContext::PREP_CARE_LTFU) {
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d STOP PrEP due to Major Toxicity;\n", patient->getGeneralState()->monthNum);
+			}
+			setPrEPCareState(SimContext::PREP_CARE_STOPPED_TOX, patient->getPrEPState()->careState);
+		}
+		// Add risk of PrEP toxicity mortality
+		if (simContext->getHIVTestInputs()->probDeathMajorPrEPToxicity[ageCat] > 0) {
+			addMortalityRisk(SimContext::DTH_TOX_PREP, simContext->getHIVTestInputs()->probDeathMajorPrEPToxicity[ageCat]);
+		}
+		// If months of toxicity due to PrEP is equal to the drawn toxicity duration, turn off PrEP toxicity. 
+		if (monthsOnMajPrEPTox >= patient->getPrEPState()->majPrEPToxDuration) {
+			stopMajTox = true;
+			setPrEPMajTox(false);
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d END TOX EFFECT: Major PrEP Toxicity - Past Tox Duration;\n", patient->getGeneralState()->monthNum);
+			}
+		}
+	}
+	// If patient has Minor PrEP toxicity this month
+	if (patient->getPrEPState()->hasMinorPrEPTox) {
+		// Calculate number of months on Minor Tox due to PrEP
+		int monthsOnMinPrEPTox = patient->getGeneralState()->monthNum - patient->getPrEPState()->monthOfMinPrEPToxStart;
+		// If months of toxicity due to PrEP is equal to the drawn toxicity duration, turn off PrEP toxicity. 
+		if (monthsOnMinPrEPTox >= patient->getPrEPState()->minPrEPToxDuration) {
+			stopMinTox = true;
+			setPrEPMinTox(false);
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d END TOX EFFECT: Minor PrEP Toxicity - Past Tox Duration;\n", patient->getGeneralState()->monthNum);
+			}
+		}
+	}
+
+	//Update adherence, then Roll for PrEP LTFU if on PrEP - this is before rolls for new toxicities so that people do not get a toxicity which imemediately stops due to PrEP efficacy stop
+	if (patient->getPrEPState()->careState < SimContext::PREP_CARE_LTFU){
+		// Only update adherence if on PrEP (RTC will trigger the update for those LTFU)
+		if (patient->getGeneralState()->monthNum == patient->getPrEPState()->monthToUpdatePrEPAdherence){
+			setCurrPrEPResponse(simContext->getHIVTestInputs()->prepAdherenceAge[patient->getGeneralState()->ageCategoryHIVInfection]);
+		}
+
+		double L1, L2;
+		int riskType;
+		bool hasIndetResult = patient->getMonitoringState()->routineTestFollowUp.isPending;
+		
+		// Probability of LTFU changes after reaching the LTFU risk threshold month on PrEP
+		// Min tox prob takes precedence over indeterminacy because it is a one-time roll
+		if(patient->getPrEPState()->hasMinorPrEPTox && patient->getGeneralState()->monthNum == patient->getPrEPState()->monthOfMinPrEPToxStart + 1){
+			riskType = SimContext::PREP_DROPOUT_MINTOX;
+		}
+		else if(hasIndetResult){
+			riskType = SimContext::PREP_DROPOUT_INDET;
+		}
+		else if(patient->getGeneralState()->monthNum < patient->getPrEPState()->monthOfPrEPStart + simContext->getHIVTestInputs()->PrEPLTFURiskThreshold){
+			riskType = SimContext::PREP_DROPOUT_PERIOD_1;
+		}
+		else{
+			riskType = SimContext::PREP_DROPOUT_PERIOD_2;
+		}
+		L1 = simContext->getHIVTestInputs()->responseThresholdPrEPLTFU[riskType][0];
+		L2 = simContext->getHIVTestInputs()->responseThresholdPrEPLTFU[riskType][1];
+		double respFactor;
+		double propRespondLTFU = CepacUtil::logitToProb(patient->getPrEPState()->currPrEPAdherenceLogit);
+		if (propRespondLTFU > L2)
+			respFactor = 1.0;
+		else if (propRespondLTFU > L1)
+			respFactor = (propRespondLTFU - L1) / (L2 - L1);
+		else
+			respFactor = 0.0;
+
+		double lowerValue;
+		double upperValue;
+		
+		lowerValue = simContext->getHIVTestInputs()->responseValuePrEPLTFU[riskType][0];
+		upperValue = simContext->getHIVTestInputs()->responseValuePrEPLTFU[riskType][1];
+
+		double probLTFU = lowerValue + respFactor * (upperValue - lowerValue);
+		double randNum = CepacUtil::getRandomDouble(90060, patient);
+		if (randNum < probLTFU) {
+			/** - Print tracing information for PrEP LTFU */
+			if (patient->getGeneralState()->tracingEnabled){
+				tracer->printTrace(1, "**%d PATIENT LOST TO FOLLOW UP FOR PREP;\n", patient->getGeneralState()->monthNum);
+			}
+			setPrEPCareState(SimContext::PREP_CARE_LTFU, patient->getPrEPState()->careState);
+			if (hasIndetResult){
+				if (patient->getGeneralState()->tracingEnabled){
+					tracer->printTrace(1, "**%d Indeterminate result will not be resolved due to LTFU;\n", patient->getGeneralState()->monthNum);
+				}
+				resetIndeterminateStatus(false);
+			}
+		}
+	}
+
+	// Check for efficacy stop before rolling for new toxicities because tox can stop immediately upon efficacy stop (undoing the state transition and making it meaningless)
+	if (patient->getPrEPState()->hasEffectivePrEP && patient->getGeneralState()->monthNum == patient->getPrEPState()->monthOfPrEPEffStop){
+		// Don't stop efficacy if they are in care and due for a dose (i.e., resuming PrEP after pause)
+		if (!(patient->getPrEPState()->careState < SimContext::PREP_CARE_LTFU && patient->getGeneralState()->monthNum == patient->getPrEPState()->monthOfNextPrEPDose)){
+			stopPrEPEfficacy();
+		}
+	}
+	// If currently on PrEP (or just stopped with continued efficacy) check for new toxicities
+	if (patient->getPrEPState()->hasEffectivePrEP) {
+		int ageCat = patient->getGeneralState()->ageCategoryPrEP;
+		// Counting months of PrEP efficacy rather than months in PrEP care to account for long-acting PrEP
+		int prepEffMonths = patient->getGeneralState()->monthNum - patient->getPrEPState()->monthOfPrEPEffStart;
+		// roll for major and minor toxicity
+		int stage = 2;
+		if (prepEffMonths < simContext->getHIVTestInputs()->PrEPToxStageBounds[0][ageCat]){
+			stage = 0;
+		}
+		else if (prepEffMonths < simContext->getHIVTestInputs()->PrEPToxStageBounds[1][ageCat]) {
+			stage = 1;
+		}
+			
+		// if patient does not currently have major PrEP tox, roll for major PrEP tox and then roll for duration and update state if they get it
+		if (!patient->getPrEPState()->hasMajorPrEPTox && !stopMajTox) {
+			double probMajTox = simContext->getHIVTestInputs()->PrEPMajorToxicityProb[stage][ageCat] * patient->getPrEPState()->responseFactorPrEP[SimContext::PREP_OUTCOME_TOX];
+			double randNum = CepacUtil::getRandomDouble(90062, patient);
+			if(randNum < probMajTox){
+				setPrEPMajTox(true);
+				double majorDurationMean = simContext->getHIVTestInputs()->PrEPMajorToxDurationMean[ageCat];
+				double majorDurationStdDev = simContext->getHIVTestInputs()->PrEPMajorToxDurationSD[ageCat];
+				int duration = (int) (CepacUtil::getRandomGaussian(majorDurationMean, majorDurationStdDev, 90091, patient) + 0.5);
+				if(duration < 0){
+					duration = 0;
+				}
+				setMajPrEPToxDuration(duration);
+				if (patient->getGeneralState()->tracingEnabled) {
+					tracer->printTrace(1, "**%d TOX EFFECT: Major PrEP Toxicity. Duration: %d months;\n", patient->getGeneralState()->monthNum, patient->getPrEPState()->majPrEPToxDuration);
+				}
+			}
+		}
+		
+		// if patient does not currently have minor PrEP tox, roll for minor PrEP tox, then roll for duration and update state if they get it
+		if (!patient->getPrEPState()->hasMinorPrEPTox && !stopMinTox) {
+			double probMinTox = simContext->getHIVTestInputs()->PrEPMinorToxicityProb[stage][ageCat] * patient->getPrEPState()->responseFactorPrEP[SimContext::PREP_OUTCOME_TOX];
+			double randNum = CepacUtil::getRandomDouble(80000, patient);
+			if(randNum < probMinTox){
+				setPrEPMinTox(true);
+				double minorDurationMean = simContext->getHIVTestInputs()->PrEPMinorToxDurationMean[ageCat];
+				double minorDurationStdDev = simContext->getHIVTestInputs()->PrEPMinorToxDurationSD[ageCat];
+				int duration = (int) (CepacUtil::getRandomGaussian(minorDurationMean, minorDurationStdDev, 90092, patient) + 0.5);
+				if(duration < 0){
+					duration = 0;
+				}
+				setMinPrEPToxDuration(duration);
+				if (patient->getGeneralState()->tracingEnabled) {
+					tracer->printTrace(1, "**%d TOX EFFECT: Minor PrEP Toxicity. Duration: %d months;\n", patient->getGeneralState()->monthNum, patient->getPrEPState()->minPrEPToxDuration);
+				}
+			}
+		}
+	} //end if they had PrEP efficacy after the tox updates and LTFU roll
+
+	SimContext::HIV_BEHAV riskType = patient->getMonitoringState()->isHighRiskForHIV?SimContext::HIV_BEHAV_HI:SimContext::HIV_BEHAV_LO;
+
+	if (patient->getPrEPState()->shouldStartPrEP){
+		// TODO PrEP screening remove assertions when confident
+		assert(patient->getPrEPState()->careState == SimContext::PREP_CARE_UNLINKED ||(patient->getPrEPState()->careState == SimContext::PREP_CARE_LTFU && patient->getGeneralState()->monthNum > patient->getPrEPState()->monthOfPrEPStop)|| patient->getPrEPState()->careState == SimContext::PREP_CARE_STOPPED_FALSEPOS);
+		// increment startup costs (these are not adjusted by adherence and are incurred both at initial start and at restart)
+		incrementCostsPrEP(simContext->getHIVTestInputs()->costPrEPInitial[riskType], 1.0);
+
+		if (patient->getPrEPState()->careState == SimContext::PREP_CARE_UNLINKED){
+			setPrEPCareState(SimContext::PREP_CARE_IN_CARE, SimContext::PREP_CARE_UNLINKED);
+			/** - Print tracing information for starting PrEP */
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d START PrEP;\n", patient->getGeneralState()->monthNum);
+				if(simContext->getHBVInputs()->enableHBV && simContext->getHBVInputs()->PrEPHasHBVEfficacy){
+					tracer->printTrace(1, "  %d PrEP has efficacy against HBV; \n", patient->getGeneralState()->monthNum);
+				}
+			}//if we're tracing the patient
+		}
+		else if (patient->getPrEPState()->careState == SimContext::PREP_CARE_STOPPED_FALSEPOS){
+			if (patient->getPrEPState()->everPrEPLTFU){
+				setPrEPCareState(SimContext::PREP_CARE_RTC, patient->getPrEPState()->careState);
+			}
+			else{
+				setPrEPCareState(SimContext::PREP_CARE_IN_CARE, patient->getPrEPState()->careState);
+			}
+			
+			/** - Print tracing information for restarting PrEP */
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d RESTART PrEP;\n", patient->getGeneralState()->monthNum);
+				if(simContext->getHBVInputs()->enableHBV && simContext->getHBVInputs()->PrEPHasHBVEfficacy){
+					tracer->printTrace(1, "  %d PrEP has efficacy against HBV; \n", patient->getGeneralState()->monthNum);
+				}
+			}//if we're tracing the patient
+		}
+		else{
+			setPrEPCareState(SimContext::PREP_CARE_RTC, patient->getPrEPState()->careState);
+			/** - Print tracing information for PrEP RTC */
+			if (patient->getGeneralState()->tracingEnabled){
+				tracer->printTrace(1, "**%d PATIENT RETURNED TO PREP CARE;\n", patient->getGeneralState()->monthNum);
+				if(simContext->getHBVInputs()->enableHBV && simContext->getHBVInputs()->PrEPHasHBVEfficacy){
+					tracer->printTrace(1, "  %d PrEP has efficacy against HBV; \n", patient->getGeneralState()->monthNum);
+				}
+			}
+		}
+	}
+
+	if (patient->getPrEPState()->careState < SimContext::PREP_CARE_LTFU && patient->getGeneralState()->monthNum == patient->getPrEPState()->monthOfNextPrEPDose){
+		doPrepDose();
+	}
+} /* end performPrEPUpdates */
+
 /** \brief performHIVNegativeUpdates determines if HIV negative patients become infected */
 void HIVInfectionUpdater::performHIVNegativeUpdates() {
 	//Count number of uninfected
 	updateStartMonthHIVNeg();
 
-	//Roll for dropout PrEP - currently, those who drop out cannot rejoin, and patients who are infected on PrEP but not yet detected cannot drop out. Adjustments will be needed to the code related to PrEP dropouts if we begin to allow dropouts to rejoin or HIV+ patients still on PrEP to drop out.
-	if (simContext->getHIVTestInputs()->enableHIVTesting && simContext->getHIVTestInputs()->enablePrEP &&
-				patient->getMonitoringState()->hasPrEP){
-		SimContext::HIV_BEHAV risk = patient->getMonitoringState()->isHighRiskForHIV?SimContext::HIV_BEHAV_HI:SimContext::HIV_BEHAV_LO;
-		double probDropout;
-		// the dropout threshold month is relative to a reference month, either Month 0 (simulation start) or the month of PrEP start, based on user input
-		if (patient->getGeneralState()->monthNum <= patient->getMonitoringState()->PrEPDropoutThresholdMonth)
-			probDropout = simContext->getHIVTestInputs()->PrEPDropoutPreThreshold[risk];
-
-		else
-			probDropout = simContext->getHIVTestInputs()->PrEPDropoutPostThreshold[risk];
-
-		double randNum = CepacUtil::getRandomDouble(90060, patient);
-		if (randNum < probDropout) {
-			setPrEP(false, true);
-
-			/** - Print tracing information for dropout PrEP */
-			if (patient->getGeneralState()->tracingEnabled)
-				tracer->printTrace(1, "**%d DROPOUT PrEP;\n", patient->getGeneralState()->monthNum);
-		}
-	}
-
-	//Roll for start PrEP
-	SimContext::HIV_BEHAV risk = patient->getMonitoringState()->isHighRiskForHIV?SimContext::HIV_BEHAV_HI:SimContext::HIV_BEHAV_LO;
-	if (simContext->getHIVTestInputs()->enableHIVTesting && simContext->getHIVTestInputs()->enablePrEP && 
-	!patient->getMonitoringState()->everPrEP && 
-	(simContext->getHIVTestInputs()->PrEPAfterRollout[risk] || patient->getGeneralState()->monthNum < simContext->getHIVTestInputs()->PrEPRolloutDuration[risk])){
-
-		double probPrEP;
-		double coverage = simContext->getHIVTestInputs()->PrEPCoverage[risk];
-		int duration = simContext->getHIVTestInputs()->PrEPRolloutDuration[risk];
-		double shape = simContext->getHIVTestInputs()->PrEPShape[risk];
-		int month = patient->getGeneralState()->monthNum;
-
-		//prob from Weibull distribution
-		probPrEP = 1-pow(1-coverage,(pow(month+1,shape)-pow(month,shape))/pow(duration,shape));
-		//log probability of age-eligible patients joining
-        updatePrEPProbLogging(probPrEP, risk);
-		if(!patient->getGeneralState()->isPediatric && 
-		(simContext->getHIVTestInputs()->HIVRegularTestingStopAge == SimContext::NOT_APPL || patient->getGeneralState()->ageMonths <= simContext->getHIVTestInputs()->HIVRegularTestingStopAge)){
-			double randNum = CepacUtil::getRandomDouble(90060, patient);
-			if (randNum < probPrEP) {
-				setPrEP(true);
-
-				incrementCostsPrEP(simContext->getHIVTestInputs()->costPrEPInitial[risk], 1.0);
-
-				/** - Print tracing information for starting PrEP */
-				if (patient->getGeneralState()->tracingEnabled) {
-					tracer->printTrace(1, "**%d START PrEP;\n", patient->getGeneralState()->monthNum);
-				}//if we're tracing the patient
-			} //if we started PrEP
-		} //if patient is age-eligible for PrEP	
-	}
 	/** If Adult or Adolescent, roll for adult HIV infection */
 	if ((patient->getPedsState()->ageCategoryPediatrics == SimContext::PEDS_AGE_ADULT)|| patient->getGeneralState()->isAdolescent) {
-		
 		int ageCategory = patient->getGeneralState()->ageCategoryHIVInfection;
 		SimContext::GENDER_TYPE gender = patient->getGeneralState()->gender;
 		SimContext::HIV_BEHAV riskType = patient->getMonitoringState()->isHighRiskForHIV ? SimContext::HIV_BEHAV_HI : SimContext::HIV_BEHAV_LO;
 		double randNum = CepacUtil::getRandomDouble(90060, patient);
-		double probInfect;
+		double probInfect = simContext->getHIVTestInputs()->probHIVInfection[gender][ageCategory][riskType];
 
-		if (patient->getMonitoringState()->hasPrEP)
-			probInfect = simContext->getHIVTestInputs()->PrEPIncidence[gender][ageCategory][riskType];
-		else
-			probInfect = simContext->getHIVTestInputs()->probHIVInfection[gender][ageCategory][riskType];
-
+		if (patient->getPrEPState()->hasEffectivePrEP){
+			probInfect = probInfect + patient->getPrEPState()->responseFactorPrEP[SimContext::PREP_OUTCOME_EFF] *(simContext->getHIVTestInputs()->PrEPIncidence[gender][ageCategory][riskType] - probInfect);
+		}
+		else if(patient->getPrEPState()->monthOfPrEPEffStop != SimContext::NOT_APPL){
+			if(patient->getGeneralState()->monthNum - patient->getPrEPState()->monthOfPrEPEffStop < simContext->getHIVTestInputs()->decayPeriodPrEP){ 
+				double responseFactor = getPrEPDecayFactor();
+				probInfect = probInfect + responseFactor *(simContext->getHIVTestInputs()->PrEPIncidence[gender][ageCategory][riskType] - probInfect);
+			}
+		}
+		
 		//Reduce incidence by global incidence reduction; multipliers accumulate based on 6 stage bounds. First stage bound is always 1. After the 6th bound month, no new multipliers are accumulated
 
 		if (simContext->getHIVTestInputs()->useHIVIncReductionMult){
@@ -455,7 +623,11 @@ void HIVInfectionUpdater::performHIVNegativeUpdates() {
 			}
 			probInfect *= patient->getMonitoringState()->HIVIncReducMultiplier;
 		}
-		
+		// Account for possible behaviour changes during indeterminacy periods
+		if(patient->getMonitoringState()->routineTestFollowUp.isPending || patient->getMonitoringState()->prepScreeningFollowUp.isPending){
+			probInfect = CepacUtil::probRateMultiply(probInfect, simContext->getHIVTestInputs()->indetResultIncRateMult);
+		}
+
 		//Roll for infection
 		if (randNum < probInfect) {
 			/** - If infected, initialize the new infection by calling HIVInfectionUpdater::performHIVNewInfectionUpdates() */
@@ -573,24 +745,28 @@ void HIVInfectionUpdater::performHIVNewInfectionUpdates(){
 
 		/** - Set the HVL level for an incident case of acute HIV infection */
 		SimContext::CD4_STRATA cd4Strata = patient->getDiseaseState()->currTrueCD4Strata;
+		// People with PrEP drugs in their system may have lower HVL
+		const double *hvlDist = simContext->getHIVTestInputs()->initialAcuteHVLDistribution[patient->getPrEPState()->hasEffectivePrEP][cd4Strata];
+
 		double randNum = CepacUtil::getRandomDouble(90080, patient);
+		SimContext::HVL_STRATA hvlStrata = SimContext::HVL__LO;
 		for (int i = SimContext::HVL_NUM_STRATA - 1; i >= 0; i--) {
-			if ((simContext->getHIVTestInputs()->initialAcuteHVLDistribution[cd4Strata][i] != 0) &&
-				(randNum < simContext->getHIVTestInputs()->initialAcuteHVLDistribution[cd4Strata][i])) {
-					setTrueHVLStrata((SimContext::HVL_STRATA) i);
-					setSetpointHVLStrata((SimContext::HVL_STRATA) i);
-					setTargetHVLStrata((SimContext::HVL_STRATA) i);
-					break;
+			if ((hvlDist[i] != 0) && (randNum < hvlDist[i])) {
+				hvlStrata = (SimContext::HVL_STRATA) i;
+				break;
 			}//If we choose to set to this HVL Strata...
-			randNum -= simContext->getHIVTestInputs()->initialAcuteHVLDistribution[cd4Strata][i];
+			randNum -= hvlDist[i];
 		}//end for loop through all HVL strata
+		setTrueHVLStrata(hvlStrata);
+		setSetpointHVLStrata(hvlStrata);
+		setTargetHVLStrata(hvlStrata);
 
 		/** - Update the initial distributions at time of infection statistics */
 		updateInitialDistributions();
 
 		/** - Print tracing information for infection and the initial CD4/HVL */
 		if (patient->getGeneralState()->tracingEnabled) {
-			tracer->printTrace(1, "**%d HIV INFECTION;\n", patient->getGeneralState()->monthNum);
+			tracer->printTrace(1, "**%d HIV INFECTION; PrEP Care State: %s;\n", patient->getGeneralState()->monthNum, SimContext::PREP_EXT_CARE_STRS[patient->getPrEPState()->extCareStateWhenInfected]);
 			tracer->printTrace(1, "  %d init CD4: %1.0f;\n", patient->getGeneralState()->monthNum,
 				patient->getDiseaseState()->currTrueCD4);
 			tracer->printTrace(1, "  %d init HVL: %s, setpt: %s;\n", patient->getGeneralState()->monthNum,
@@ -971,7 +1147,7 @@ void HIVInfectionUpdater::performPediatricDiseaseUpdates() {
 
 			double cd4Slope = drawCD4Slope(patient->getARTState()->currRegimenNum, monthsSinceRegimenStart);
 			setCurrRegimenCD4Slope(cd4Slope);
-			}
+		}
 
 		// Update the CD4 envelope slopes if active - the individual envelope cannot be active without the overall envelope being active 
 		if(patient->getARTState()->overallCD4Envelope.isActive)		
@@ -1088,6 +1264,8 @@ void HIVInfectionUpdater::performAdolescentDiseaseUpdates() {
 
 				if (patient->getGeneralState()->isOnAdherenceIntervention)
 					responseLogit += patient->getGeneralState()->responseLogitAdherenceInterventionIncrement;
+				if (patient->getGeneralState()->hasAgeBasedAdjustment)
+					responseLogit += patient->getGeneralState()->responseLogitAgeBasedAherenceIncrement;
 				setCurrARTResponse(responseLogit);
 				/** Check if patient is suppressed on the regimen, if so redraw slope for the new AYA art age category */
 				if (patient->getARTState()->currRegimenEfficacy == SimContext::ART_EFF_SUCCESS){
@@ -1284,7 +1462,7 @@ bool HIVInfectionUpdater::evaluatePedsHIVProphPolicy(const SimContext::EIDInputs
 	/** mother HIV+ with HVL known to be high at delivery - the HVL can only be known if the mother was on ART at delivery. Maternal HVL is not observed when off ART. */
 	if(patient->getPedsState()->motherOnARTInitially && !patient->getPedsState()->motherOnSuppressedARTInitially && patient->getPedsState()->motherSuppressionKnownInitially){
 		if (infantHIVProph.infantProphEligibilityMotherHVLHighDelivery != SimContext::NOT_APPL &&
-			patient->getPedsState()->motherLowHVLInitially == (bool) infantHIVProph.infantProphEligibilityMotherHVLHighDelivery)
+				patient->getPedsState()->motherLowHVLInitially == (bool) infantHIVProph.infantProphEligibilityMotherHVLHighDelivery)
 			return false;
 	}		
 
@@ -1301,8 +1479,8 @@ bool HIVInfectionUpdater::evaluatePedsHIVProphPolicy(const SimContext::EIDInputs
 	/** mother HIV+ with HVL known to be high - only if mother is on ART. Otherwise maternal HVL will not be observed. */
 	if(patient->getPedsState()->motherOnART && !patient->getPedsState()->motherOnSuppressedART && patient->getPedsState()->motherSuppressionKnown){
 		if (infantHIVProph.infantProphEligibilityMotherHVLHigh != SimContext::NOT_APPL &&
-			patient->getPedsState()->motherLowHVL == (bool) infantHIVProph.infantProphEligibilityMotherHVLHigh)
-		return false;
+				patient->getPedsState()->motherLowHVL == (bool) infantHIVProph.infantProphEligibilityMotherHVLHigh)
+			return false;
 	}		
 
 	return true;

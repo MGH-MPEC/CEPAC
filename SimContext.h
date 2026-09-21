@@ -26,7 +26,7 @@ public:
 	/** The number of age categories */
 	static const int AGE_CATEGORIES = 20;
 	/** The number of age strata for custom age dist */
-	static const int INIT_AGE_NUM_STRATA = 30;
+	static const int INIT_AGE_NUM_STRATA = 32;
 	/** The size of SimContext::GENDER_TYPE */
 	static const int GENDER_NUM = 2;
 	/** The specific genders available */
@@ -54,7 +54,7 @@ public:
 	/** A constant used for null values */
 	static const int NOT_APPL = -1;
 	/** The maximum number of patients allowed to be traced - may be temporarily increased for specific projects if deemed necessary */
-	static const int MAX_NUM_TRACES = 100;
+	static const int MAX_NUM_TRACES = 1500;
 	/** The number of patients to be traced in the trace file (max 100 -- may be modified by GUI or input file input) */
 	static int numPatientsToTrace;
 	/** The maximum number of subcohorts allowed*/
@@ -101,14 +101,14 @@ public:
 	/** Strings corresponding to SimContext::OI_TYPE from RunSpecs input tab, RunSpecs B20-B34 */
 	static char OI_STRS[OI_NUM][32];	  // from RunSpecs input tab, RunSpecs B20-B34
 	/** The size of SimContext::DTH_CAUSES */
-	static const int DTH_NUM_CAUSES = 41;
+	static const int DTH_NUM_CAUSES = 45;
 	/** Number of basic death causes (OIs, background mortality and HIV only) */
 	static const int DTH_NUM_CAUSES_BASIC = 17;
 	/** Enum of the death causes */
 	enum DTH_CAUSES {DTH_OI_1, DTH_OI_2, DTH_OI_3, DTH_OI_4, DTH_OI_5, DTH_OI_6,
 		DTH_OI_7, DTH_OI_8, DTH_OI_9, DTH_OI_10, DTH_OI_11, DTH_OI_12, DTH_OI_13,
-		DTH_OI_14, DTH_OI_15, DTH_HIV, DTH_BKGD_MORT, DTH_ACTIVE_TB, DTH_CHRONIC_OI,
-		DTH_TOX_ART, DTH_TOX_PROPH, DTH_TOX_TB_PROPH, DTH_TOX_TB_TREATM, DTH_TOX_CHRONIC_OI_PROPH, DTH_TOX_CHRONIC_OI_TREATM, DTH_TOX_INFANT_HIV_PROPH,
+		DTH_OI_14, DTH_OI_15, DTH_HIV, DTH_BKGD_MORT, DTH_ACTIVE_TB, DTH_HBV_UNCOMP, DTH_HBV_CIRRH, DTH_HBV_HCC, DTH_HBV_ESLD, DTH_HEP_FLARE, 
+		DTH_TOX_ART, DTH_TOX_PROPH, DTH_TOX_TB_PROPH, DTH_TOX_TB_TREATM, DTH_TOX_INFANT_HIV_PROPH, DTH_TOX_PREP, DTH_TOX_HBV_TREATM,
 		DTH_CHRM_1, DTH_CHRM_2, DTH_CHRM_3, DTH_CHRM_4, DTH_CHRM_5, DTH_CHRM_6, DTH_CHRM_7, DTH_CHRM_8, DTH_CHRM_9, DTH_CHRM_10,
 		DTH_RISK_1, DTH_RISK_2, DTH_RISK_3, DTH_RISK_4, DTH_RISK_5};
 	/** Strings corresponding to SimContext::DTH_CAUSES filled in with OIs and CHRMs */
@@ -214,10 +214,11 @@ public:
 	/** Strings corresponding to the emergencies in SimContext::EMERGENCY_TYPE (for clinic visit traces and outputs; non-emergencies are included as "routine" visits) */
 	static const char* EMERGENCY_TYPE_STRS[];
 
+	/* LTFU-related constants */
 	/** The size of SimContext::RTC_COEFF */
-	static const int RTC_NUM_COEFF = 6;
+	static const int RTC_NUM_COEFF = 5;
 	/** An enum of the return-to-care regression coefficients */
-	enum RTC_COEFF {RTC_BACKGROUND, RTC_CD4, RTC_ACUTESEVEREOI, RTC_ACUTEMILDOI, RTC_TBPOS, RTC_CHRONICOISYMP};
+	enum RTC_COEFF {RTC_BACKGROUND, RTC_CD4, RTC_ACUTESEVEREOI, RTC_ACUTEMILDOI, RTC_TBPOS};
 	/** The lost-to-follow up states: never lost, currently lost, returned from lost */
 	enum LTFU_STATE {LTFU_STATE_NONE, LTFU_STATE_LOST, LTFU_STATE_RETURNED};
 
@@ -238,7 +239,7 @@ public:
 	static const int RESP_AGE_CAT_NUM = 7;
 	/** An enum of the possible distributions for ART specific heterogeneity regression coefficients */
 	enum HET_ART_LOGIT_DISTRIBUTION{HET_ART_LOGIT_DISTRIBUTION_NORMAL, HET_ART_LOGIT_DISTRIBUTION_TRUNC_NORMAL, HET_ART_LOGIT_DISTRIBUTION_SQROOT};
-	/** The number of Intervention periods */
+	/** The number of adherence intervention/adjustment periods */
 	static const int HET_INTV_NUM_PERIODS = 5;
 
 	/* ART and Prophylaxis constants */
@@ -282,11 +283,10 @@ public:
 	enum ART_FAIL_BY_OI {ART_FAIL_BY_OI_NONE, ART_FAIL_BY_OI_PRIMARY,
 		ART_FAIL_BY_OI_SECONDARY, ART_FAIL_BY_OI_ANY};
 	/** The size of SimContext::ART_STOP_TYPE less two */
-	static const int ART_NUM_STOP_TYPES = 9;
+	static const int ART_NUM_STOP_TYPES = 8;
 	/** An enum of the ART stopping types */
 	enum ART_STOP_TYPE {ART_STOP_MAX_MTHS, ART_STOP_MAJ_TOX, ART_STOP_CHRN_TOX, ART_STOP_FAIL, ART_STOP_CD4, ART_STOP_SEV_OI,
-		ART_STOP_FAIL_MTHS, ART_STOP_LTFU, ART_STOP_TREAT_CHRONIC_OI,
-		ART_STOP_NOT_STOPPED, ART_STOP_STI};
+		ART_STOP_FAIL_MTHS, ART_STOP_LTFU, ART_STOP_NOT_STOPPED, ART_STOP_STI};
 	/** Strings corresponding to SimContext::ART_STOP_TYPE */
 	static const char *ART_STOP_TYPE_STRS[];
 	/** The number of months to record ART stats */
@@ -364,11 +364,6 @@ public:
 	/** An enum of the possible methods for accumulating QOL */
 	enum QOL_CALC_TYPE{MULT, ADD, MIN, MARGINAL };
 
-	/** Strings used with diagnosing TB and Chronic OIs */
-	static const char *DIAG_STATUS_STRS[];
-	/** Strings used with unfavorable outcomes on TB or Chronic OI treatment (first regimen only) */
-	static const char *UNFAVORABLE_STRS[];
-
 	/* TB specific constants */
 	/** Size of SimContext::TB_STRAIN */
 	static const int TB_NUM_STRAINS = 3;
@@ -408,6 +403,8 @@ public:
 	static const int TB_DIAG_STATUS_NUM = 2;
 	/** An enum of tb diagnostic test results */
 	enum TB_DIAG_STATUS {TB_DIAG_STATUS_POS, TB_DIAG_STATUS_NEG};
+	/** Strings corresponding to SimContext::TB_DIAG_STATUS */
+	static const char *TB_DIAG_STATUS_STRS[];
 	/** Size of SimContext::TB_CARE */
 	static const int TB_CARE_NUM = 3;
 	/** An enum of the different states of TB care */
@@ -415,6 +412,7 @@ public:
 	/** unfavorable outcomes for TB treatment (first regimen only)*/
 	static const int TB_NUM_UNFAVORABLE = 4;
 	enum TB_UNFAVORABLE{TB_UNFAVORABLE_FAILURE,TB_UNFAVORABLE_RELAPSE, TB_UNFAVORABLE_LTFU,TB_UNFAVORABLE_DEATH};
+	static const char *TB_UNFAVORABLE_STRS[];
 
 	static const int TB_NUM_TESTS = 4;
 	static const int TB_NUM_TREATMENTS = 10;
@@ -422,76 +420,52 @@ public:
 	/**Number of categories for time spent TB LTFU, used for TB RTC */
 	static const int TB_RTC_TIME_CAT_NUM = 5;
 
-	/* Chronic OI specific constants */
-	/** Size of SimContext::CHRONIC_OI_RESIST */
-	static const int CHRONIC_OI_RESIST_NUM = 3;
-	/** An enum of the different levels of Chronic OI drug resistance: No Resistance, Proph Resistance, and Treatment Resistance */
-	enum CHRONIC_OI_RESIST {CHRONIC_OI_RESIST_NONE, CHRONIC_OI_RESIST_PROPH, CHRONIC_OI_RESIST_TREAT};
-	/** Strings corresponding to SimContext::CHRONIC_OI_RESIST */
-	static const char *CHRONIC_OI_RESIST_STRS[];
-	/** Number of Chronic OI states  */
-	static const int CHRONIC_OI_NUM_STATES = 7;
-	/** An enum of the possible Chronic OI states */
-	enum CHRONIC_OI_STATE {CHRONIC_OI_STATE_UNINFECTED, CHRONIC_OI_STATE_LATENT, CHRONIC_OI_STATE_ACTIVE, CHRONIC_OI_STATE_PREV_TREATED_LATENT, CHRONIC_OI_STATE_PREV_TREATED_ACTIVE, CHRONIC_OI_STATE_LATENT_TREAT_DEFAULT, CHRONIC_OI_STATE_ACTIVE_TREAT_DEFAULT};
-	/** Strings (partially user-defined) corresponding to SimContext::CHRONIC_OI_STATE */
-	static char CHRONIC_OI_STATE_STRS[CHRONIC_OI_NUM_STATES][32];
-	/** The number of Chronic OI states which indicate the patient has the Chronic OI, as opposed to being either uninfected or partially or fully cured of it */
-	static const int CHRONIC_OI_POS_NUM = 2;
-	enum CHRONIC_OI_POS{CHRONIC_OI_POS_LATENT, CHRONIC_OI_POS_ACTIVE};
-	/** Strings corresponding to SimContext::CHRONIC_OI_POS*/
-	static char CHRONIC_OI_POS_STRS[CHRONIC_OI_POS_NUM][32];
+	/** Number of HBV states */
+	static const int HBV_NUM_STATES = 7;
+	/** An enum of the possible HBV states */
+	enum HBV_STATE {HBV_STATE_UNINFECTED, HBV_STATE_NO_FIB, HBV_STATE_FIB, HBV_STATE_CIRRHOSIS, HBV_STATE_HCC, HBV_STATE_ESLD, HBV_STATE_HBSAG_LOSS};
+	/** Strings corresponding to SimContext::HBV_STATE */
+	static const char *HBV_STATE_STRS[];
+	/** Size of SimContext::HBV_POS */
+	static const int HBV_POS_NUM = 5;
+	/** An enum of the HBV states which can experience events such as Hepatitis Flare and mortality */
+	enum HBV_POS{HBV_POS_NO_FIB, HBV_POS_FIB, HBV_POS_CIRRHOSIS, HBV_POS_HCC, HBV_POS_ESLD};
+	/** Size of SimConext::HBV_DIAG_INIT_POLICY */
+	static const int HBV_DIAG_INIT_POLICY_NUM = 7;
+	/** An enum of the types of HBV diagnostics initiation policies */
+	enum HBV_DIAG_INIT_POLICY {HBV_DIAG_INIT_HIV, HBV_DIAG_INIT_INEFF_ART, HBV_DIAG_INIT_FLARE, HBV_DIAG_INIT_OI, HBV_DIAG_INIT_CD4, HBV_DIAG_INIT_INTERVAL, HBV_DIAG_INIT_INCARE_INTERVAL};
+	/** Number of tests for HBV state - size of SimConext::HBV_TEST */
+	static const int HBV_NUM_STATE_TESTS = 4;
+	/** An enum of the types of tests which can idetnify specific HBV states after people test positive on the initial base HBV test */
+	enum HBV_TEST{HBV_TEST_FIB, HBV_TEST_CIRR, HBV_TEST_HCC, HBV_TEST_ESLD};
+	/** Number of drugs which can treat HBV - 1 less than the size of SimContext::HBV_TREAT_TYPE */
+	static const int HBV_NUM_TREATMENTS = 16;
+	/** An enum of the possibilities for being on a drug that has efficacy against HBV */
+	enum HBV_TREAT_TYPE{HBV_TREAT_1, HBV_TREAT_2, HBV_TREAT_3, HBV_TREAT_4, HBV_TREAT_5, HBV_TREAT_PREP, HBV_TREAT_ART1, HBV_TREAT_ART2, HBV_TREAT_ART3, HBV_TREAT_ART4, HBV_TREAT_ART5, HBV_TREAT_ART6, HBV_TREAT_ART7, HBV_TREAT_ART8, HBV_TREAT_ART9, HBV_TREAT_ART10, HBV_TREAT_NONE};
+	/** Strings corresponding to the treatments in SimContext::HBV_TREAT_TYPE */
+	static const char *HBV_TREAT_TYPE_STRS[];
+	/** Number of HBV-specific drug regimens (treatment types excluding ART and PrEP) */
+	static const int HBV_REGIMENS_NUM = 5;
+	/** Number of age categories used with HBV natural history inputs */
+	static const int HBV_AGE_CAT_NUM = 7;
+	/** Number of stages of HBV drug efficacy */
+	static const int HBV_TREATM_STAGE_NUM = 2;
+	/** A class representing a single HBV Regimen Toxicity Effect */
+	class HBVRegimenToxEffect {
+	public:
+		/** The month of the toxicity start */
+		int monthOfToxStart;
+		/** The expected duration of the toxicity */
+		int duration;
+		/** Whether this is a major toxicity */
+		bool isMajor;
+		/** The regimen number */
+		int regimenNum;
+		/** True if the toxicity stops when the regimen is stopped */
+		bool stopsAtRegimenStop;
+	};
 
-	/** Number of levels of treatment-based "cure" for chronic OI (1 less than the size of CHRONIC_OI_CURE) */
-	static const int CHRONIC_OI_CURE_NUM = 2;
-	/** enum of the types of Chronie OI "cure" based on the proportion of successful treatment they have benefited from - either they have had the full benefit of successful treatment, had enough to be mostly cured, or have not benefited from treatment in their current state */
-	enum CHRONIC_OI_CURE {CHRONIC_OI_CURE_FULL, CHRONIC_OI_CURE_PARTIAL, CHRONIC_OI_CURE_NONE};
-	
-	/** An enum of the types of Chronic OI infection */
-	enum CHRONIC_OI_INFECT {CHRONIC_OI_INFECT_PREVALENT, CHRONIC_OI_INFECT_INITIAL, CHRONIC_OI_INFECT_REINFECT, CHRONIC_OI_INFECT_PROGRESSION, CHRONIC_OI_INFECT_RELAPSE};
-	/** The number of Chronic OI infection age categories */
-	static const int CHRONIC_OI_INFECT_NUM_AGE_CAT = 7;
-	/** The number of stages used in Chronic OI treatment */
-	static const int CHRONIC_OI_TREATM_STAGE_NUM = 2;
-		
-	/** Size of CHRONIC_OI_DIAG_INIT_POLICY*/
-	static const int CHRONIC_OI_DIAG_INIT_POLICY_NUM = 5;
-
-	/** An enum of the types of Chronic OI diagnostics initiation policies */
-	enum CHRONIC_OI_DIAG_INIT_POLICY {CHRONIC_OI_DIAG_INIT_HIV, CHRONIC_OI_DIAG_INIT_SYMPTOMS, CHRONIC_OI_DIAG_INIT_OI, CHRONIC_OI_DIAG_INIT_CD4, CHRONIC_OI_DIAG_INIT_MONTH};
-	/** Size of CHRONIC_OI_DIAG_TEST_ORDER_NUM */
-	static const int CHRONIC_OI_DIAG_TEST_ORDER_NUM = 2;
-	/** Size of CHRONIC_OI_TEST_RESULT */
-	static const int CHRONIC_OI_TEST_RESULT_NUM = 2;
-	/** An enum of Chronic OI diagnostic test results */
-	enum CHRONIC_OI_TEST_RESULT {CHRONIC_OI_TEST_POS, CHRONIC_OI_TEST_NEG};
-	/** Number of Chronic OI diagnostic states */
-	static const int CHRONIC_OI_DIAG_STATE_NUM = 3;
-	/** Number of Chronic OI diagnostic states which refer to being diagnosed with one of the two CHRONIC_OI_POS states (Latent or Active Chronic OI) */
-	static const int CHRONIC_OI_DIAG_POS_NUM = 2;
-	/** Strings corresponding to SimContext::CHRONIC_OI_DIAG_STATE*/
-	static char CHRONIC_OI_DIAG_STATE_STRS[CHRONIC_OI_DIAG_STATE_NUM][32];
-
-	/** enum of the possible Chronic OI diagnostic states */
-	enum CHRONIC_OI_DIAG_STATE{CHRONIC_OI_DIAG_POS_LATENT, CHRONIC_OI_DIAG_POS_ACTIVE, CHRONIC_OI_DIAG_NONE};
-	/** Size of SimContext::CHRONIC_OI_CARE */
-	static const int CHRONIC_OI_CARE_NUM = 3;
-	static const char *CHRONIC_OI_CARE_STRS[];
-	/** An enum of the different states of chronic OI care */
-	enum CHRONIC_OI_CARE {CHRONIC_OI_CARE_UNLINKED, CHRONIC_OI_CARE_IN_CARE, CHRONIC_OI_CARE_LTFU};
-	/** unfavorable outcomes for Chronic OI treatment (first regimen only)*/
-	static const int CHRONIC_OI_NUM_UNFAVORABLE = 4;
-	enum CHRONIC_OI_UNFAVORABLE{CHRONIC_OI_UNFAVORABLE_FAILURE,CHRONIC_OI_UNFAVORABLE_RELAPSE, CHRONIC_OI_UNFAVORABLE_LTFU,CHRONIC_OI_UNFAVORABLE_DEATH};
-
-	static const int CHRONIC_OI_NUM_SYMP_STATES = 2;
-	enum CHRONIC_OI_SYMP_STATE{CHRONIC_OI_ASYMP, CHRONIC_OI_SYMP};
-	static const int CHRONIC_OI_NUM_TESTS = 2;
-	static const int CHRONIC_OI_NUM_TREATMENTS = 5;
-	static const int CHRONIC_OI_NUM_PROPHS = 5;
-	/**Number of categories for time spent LTFU from Chronic OI care, used for Chronic OI RTC */
-	static const int CHRONIC_OI_RTC_TIME_CAT_NUM = 5;
-
-
-	/* HIV Testing specific constants */
+	/* HIV testing specific constants */
 	/** Size of SimContext::HIV_ID */
 	static const int HIV_ID_NUM = 3;
 	/** An enum of HIV testing status: HIV negative, unidentified HIV positive, identified HIV positive */
@@ -521,7 +495,7 @@ public:
 	/** Size of SimContext::HIV_DET */
 	static const int HIV_DET_NUM = 12;
 	/** An enum of the different HIV detection methods */
-	enum HIV_DET {HIV_DET_INITIAL, HIV_DET_SCREENING, HIV_DET_SCREENING_PREV_DET, HIV_DET_BACKGROUND, HIV_DET_BACKGROUND_PREV_DET, HIV_DET_OI, HIV_DET_OI_PREV_DET, HIV_DET_TB, HIV_DET_TB_PREV_DET, HIV_DET_CHRONIC_OI, HIV_DET_CHRONIC_OI_PREV_DET, HIV_DET_UNDETECTED};
+	enum HIV_DET {HIV_DET_INITIAL, HIV_DET_SCREENING, HIV_DET_SCREENING_PREV_DET, HIV_DET_BACKGROUND, HIV_DET_BACKGROUND_PREV_DET, HIV_DET_OI, HIV_DET_OI_PREV_DET, HIV_DET_TB, HIV_DET_TB_PREV_DET, HIV_DET_HBV, HIV_DET_HBV_PREV_DET, HIV_DET_UNDETECTED};
 	/** Strings corresponding to SimContext::HIV_DET */
 	static const char *HIV_DET_STRS[];
 	/** Size of SimContext::HIV_CARE */
@@ -530,15 +504,38 @@ public:
 
 	/** An enum of the different states of HIV care */
 	enum HIV_CARE {HIV_CARE_NEG, HIV_CARE_UNDETECTED, HIV_CARE_UNLINKED, HIV_CARE_IN_CARE, HIV_CARE_LTFU, HIV_CARE_RTC};
-
-	/** Size of SimContext::HIV_POS_PREP_STATE  */
-	static const int HIV_POS_PREP_STATES_NUM = 4;
-	/** An enum of the different PrEP states for HIV positive patients */
-	enum HIV_POS_PREP_STATE { HIV_POS_ON_PREP, HIV_POS_PREP_DROPOUT, HIV_POS_PREP_AGESTOP, HIV_POS_NEVER_PREP};
-	/** Size of SimContext::EVER_PREP */
-	static const int EVER_PREP_NUM = 2;
-	/** An enum of the possible states for whether a patient has ever had PrEP */
-	enum EVER_PREP {NEVER_PREP, EVER_PREP};
+	/** Size of SimContext::PREP_CARE */
+	static const int PREP_CARE_NUM_STATES = 8;
+	/** An enum of the different PrEP care states -  on PrEP uninterrupted, RTC, LTFU, stopped due to false positive test results, started PrEP but stopped permanently at HIV detection, started PrEP but stopped permanently due to toxicity, started PrEP but stopped permanently due to age, never PrEP. The first 2 states are on-PrEP states, last 6 are off-PrEP.  */
+	enum PREP_CARE {PREP_CARE_IN_CARE, PREP_CARE_RTC, PREP_CARE_LTFU, PREP_CARE_STOPPED_FALSEPOS, PREP_CARE_STOPPED_HIVDET, PREP_CARE_STOPPED_TOX, PREP_CARE_STOPPED_AGE, PREP_CARE_UNLINKED};
+	/** Built-in minimum for months lost to PrEP, used to preserve simulation timing given the unusual timing of HIV prevention drug updates relative to HIV infection */
+	static const int PREP_LTFU_MIN_MTHS = 2;
+	/** Number of stages of PrEP LTFU */
+	static const int PREP_LTFU_STAGE_NUM = 3;
+	/** size of SimContext::PREP_EXT_CARE */
+	static const int PREP_EXT_CARE_NUM = 10;
+	/** enum for PrEP output categories - extended to include the 3 stages of LTFU */
+	enum PREP_EXT_CARE {PREP_EXT_NEVER_LTFU, PREP_EXT_RTC, PREP_EXT_LTFU_STAGE_1, PREP_EXT_LTFU_STAGE_2, PREP_EXT_LTFU_STAGE_3, PREP_EXT_STOPPED_FALSE_POS, PREP_EXT_STOPPED_HIV_DET, PREP_EXT_STOPPED_TOX, PREP_EXT_STOPPED_AGE, PREP_EXT_NEVER_PREP};
+	/** Strings corresponding to PREP_EXT_CARE */
+	static const char *PREP_EXT_CARE_STRS[];
+	/** The size of SimContext::PREP_HIST */
+	static const int PREP_HIST_NUM = 2;
+	/** An enum of the possible states for whether someone has ever had PrEP */
+	enum PREP_HIST {PREP_HIST_N, PREP_HIST_Y};
+	/** The size of SimContext::PREP_EFF_STATES */
+	static const int PREP_EFF_NUM_STATES = 2;
+	/** An enum of the possible states for whether someone is within the PrEP dosing duration */
+	enum PREP_EFF_STATES {PREP_NO_EFF, PREP_HAS_EFF};
+	static const int PREP_AGE_CAT_NUM = 8;
+	static const int PREP_HET_NUM_STRATA = 7;
+	/**size of SimContext::PREP_OUTCOME */
+	static const int PREP_NUM_OUTCOMES = 4;
+	/** An enum of the PrEP outcomes which are tied to PrEP Adherence/Heterogeneity */
+	enum PREP_OUTCOME {PREP_OUTCOME_EFF, PREP_OUTCOME_TOX, PREP_OUTCOME_COST, PREP_OUTCOME_RESIST};
+	/** Number of PREP LTFU outcome functions (size of SimContext::PREP_DROPOUT) */
+	static const int PREP_DROPOUT_NUM = 4;
+	enum PREP_DROPOUT {PREP_DROPOUT_PERIOD_1, PREP_DROPOUT_PERIOD_2, PREP_DROPOUT_MINTOX, PREP_DROPOUT_INDET};
+	
 	/**Number of incidence reduction multiplier periods*/
 	static const int INC_REDUC_PERIODS_NUM = 6;
 	/** Number of age categories for HIV incidence */
@@ -547,12 +544,22 @@ public:
 	static const int HIV_TEST_FREQ_NUM = 5;
 	/** Number of test acceptance types */
 	static const int TEST_ACCEPT_NUM = 3;
+	/** Number of user-defined adult HIV tests */
+	static const int HIV_NUM_TESTS = 4;
 	/** Size of SimContext::TEST_RESULT */
-	static const int TEST_RESULT_NUM = 4;
+	static const int TEST_RESULT_NUM = 5;
+	/** Number of basic SimContext::TEST_RESULT (excludes indeterminate results) */
+	static const int TEST_RESULT_BASIC_NUM = 4;
 	/** An enum of the different HIV test results */
-	enum TEST_RESULT {TEST_TRUE_POS, TEST_FALSE_POS, TEST_TRUE_NEG, TEST_FALSE_NEG};
+	enum TEST_RESULT {TEST_TRUE_POS, TEST_FALSE_POS, TEST_TRUE_NEG, TEST_FALSE_NEG, TEST_INDET};
 	/** Strings corresponding to SimContext::TEST_RESULT */
 	static const char *TEST_RESULT_STRS[];
+	/** Sixe of SimContext::HIV_SCREEN */
+	static const int HIV_SCREEN_NUM = 2;
+	/** An enum of the two types of HIV screening performed using user-defined HIV tests */
+	enum HIV_SCREEN {HIV_SCREEN_ROUTINE, HIV_SCREEN_PRE_PREP};
+	/** Number of options for time from performing user-defined HIV test to result return or from HIV acquisition to HIV detectability (0-3 months) */
+	const static int SCREEN_DELAY_NUM = 4;
 
 	/* Pediatrics specific constants */
 	/** Size of SimContext::PEDS_HIV_STATE */
@@ -602,7 +609,7 @@ public:
 		//The index of the HIV test being used
 		int testAssay;
 		/** whether this is normal test, first confirmatory test, or second confirmatory */
-		SimContext::EID_TEST_TYPE testType;
+		EID_TEST_TYPE testType;
 		/** If this test was caused by an acute OI, the OI type that triggered it (OI_NONE if not triggered by OI)*/
 		OI_TYPE triggeredByOI;
 
@@ -828,6 +835,7 @@ public:
 			double CD4BoundsWithOIs[NUM_BOUNDS];
 			bool OIHistoryWithCD4[OI_NUM];
 			bool ensureSuppFalsePositiveFailure;
+			bool mustBeEligibleForINSTI;
 			int minMonthNum;
 			int maxMonthNum;
 			int monthsSincePrevRegimen;
@@ -930,15 +938,15 @@ public:
 		int cd4MonitoringStopMthsPostARTInit;
 
 		/* ART policy and failure inputs */
-		//Treatment D5-M48 **/
+		//Treatment D5-M50 **/
 		ARTStartPolicy startART[ART_NUM_LINES];
-		//Treatment K52-K61 **/
+		//Treatment K55-K64 **/
 		bool enableSTIForART[ART_NUM_LINES];
-		//Treatment D67-M101 **/
+		//Treatment D70-M105 **/
 		ARTFailPolicy failART[ART_NUM_LINES];
-		//Treatment D105-M109 **/
+		//Treatment D111-M121 **/
 		ARTStopPolicy stopART[ART_NUM_LINES];
-		//Treatment D114-M129 **/
+		//Treatment D127-M139 **/
 		double ARTResistancePriorRegimen[ART_NUM_LINES][ART_NUM_LINES];
 		double ARTResistanceHVL[HVL_NUM_STRATA];
 
@@ -975,21 +983,21 @@ public:
 		//LTFU F33-F37 **/
 		double probRemainOnOIProph;
 		double probRemainOnOITreatment;
-		//LTFU Q4-Q14 **/
+		//LTFU Q4-Q13 **/
 		int minMonthsRemainLost;
 		double regressionCoefficientsRTC[RTC_NUM_COEFF];
 		double CD4ThresholdRTC;
-		bool severeOIsRTC[SimContext::OI_NUM];
-		//LTFU U35-U37 **/
+		//LTFU W8-W22 **/
+		bool severeOIsRTC[OI_NUM];
+		//LTFU U34-U36 **/
 		int maxMonthsAfterObservedFailureToRestartRegimen;
 		double probRestartRegimenWithoutObservedFailure;
 		bool recheckARTStartPoliciesAtRTC;
-
-		//LTFU Q43-Z49 **/
+		//LTFU Q41-Z47 **/
 		bool useProbSuppByPrevOutcome;
 		double probSuppressionWhenReturnToFailed[ART_NUM_LINES];
 		double probSuppressionWhenReturnToSuppressed[ART_NUM_LINES];
-		//LTFU T53-T54 **/
+		//LTFU T51-T52 **/
 		double probResumeInterventionRTC;
 		double costResumeInterventionRTC;
 
@@ -1020,10 +1028,17 @@ public:
 		double interventionDurationSD[HET_INTV_NUM_PERIODS];
 		double interventionAdjustmentMean[HET_INTV_NUM_PERIODS];
 		double interventionAdjustmentSD[HET_INTV_NUM_PERIODS];
-		SimContext::HET_ART_LOGIT_DISTRIBUTION interventionAdjustmentDistribution[HET_INTV_NUM_PERIODS];
+		HET_ART_LOGIT_DISTRIBUTION interventionAdjustmentDistribution[HET_INTV_NUM_PERIODS];
 		double interventionCostInit[HET_INTV_NUM_PERIODS];
 		double interventionCostMonthly[HET_INTV_NUM_PERIODS];
-
+		//Hetero C44-I48
+		int ageBasedAdjustmentBeginAge[HET_INTV_NUM_PERIODS];
+		int ageBasedAdjustmentEndAge[HET_INTV_NUM_PERIODS];
+		double ageBasedAdjustmentMean[HET_INTV_NUM_PERIODS];
+		double ageBasedAdjustmentSD[HET_INTV_NUM_PERIODS];
+		SimContext::HET_ART_LOGIT_DISTRIBUTION ageBasedAdjustmentDistribution[HET_INTV_NUM_PERIODS];
+		double ageBasedAdjustmentCostInit[HET_INTV_NUM_PERIODS];
+		double ageBasedAdjustmentCostMonthly[HET_INTV_NUM_PERIODS];
 	};
 
 	/* STIInputs class contains inputs from the STI tab,
@@ -1118,9 +1133,10 @@ public:
 			double probAcuteDeathMajorToxicity;
 			double costAcuteDeathMajorToxicity;
 		};
-		//ARTs  C4-D4
+		//ARTs  C4-E4
 		double costInitial;
 		double costMonthly;
+		
 		//ARTs C5-C6
 		int efficacyTimeHorizon;
 		int efficacyTimeHorizonResuppression;
@@ -1163,7 +1179,7 @@ public:
 		double responseTypeValues[HET_NUM_OUTCOMES][RESP_NUM_TYPES-1];
 		//ARTs G228-G237
 		double responseTypeExponents[HET_NUM_OUTCOMES];
-		//ARTs D241
+		//ARTs D239
 		bool applyARTEffectOnFailed;
 		
 		
@@ -1322,7 +1338,7 @@ public:
 			//TBDiag
 			double probPositiveHIVNeg[TB_NUM_STATES];
 			double probPositiveHIVPos[TB_NUM_STATES][CD4_NUM_STRATA];
-			double probPerform;
+			double probAccept;
 			double probPickup;
 			int monthsToReset;
 			double timeToPickupMean;
@@ -1383,7 +1399,6 @@ public:
 			double QOLModMinorToxHIVPos;
 			double costMajorToxHIVPos;
 			double QOLModMajorToxHIVPos;
-			int nextTreatNumAfterTox;
 
 			double probObsvEarlyFail;
 			double probEarlyFailObservedWithTBTest;
@@ -1425,8 +1440,8 @@ public:
 
 		/* Natural history inputs, Infection and reinfection */
 		//TB M6-S13
-		double probTBInfectionHIVNeg[TB_INFECT_NUM_AGE_CAT];
-		double probTBInfectionHIVPos[CD4_NUM_STRATA][TB_INFECT_NUM_AGE_CAT];
+		double probInfectionHIVNeg[TB_INFECT_NUM_AGE_CAT];
+		double probInfectionHIVPos[CD4_NUM_STRATA][TB_INFECT_NUM_AGE_CAT];
 		double infectionMultiplier[TB_NUM_STATES];
 		//TB N17-24
 		double probImmuneReactiveOnInfectionHIVNeg;
@@ -1460,7 +1475,7 @@ public:
 		double probPulmonaryOnRelapseHIVNeg;
 		double probPulmonaryOnRelapseHIVPos[CD4_NUM_STRATA];
 
-		//TB T68-T74
+		//TB T66-T72
 		double probSputumHiOnRelapsePulmHIVNeg;
 		double probSputumHiOnRelapsePulmHIVPos[CD4_NUM_STRATA];
 
@@ -1537,7 +1552,7 @@ public:
 		/* TB LTFU inputs */
 		//TB BE3-BE4
 		bool useTBLTFU;
-		int unfinishedTreatEffHorizon;
+		int monthsToLongTermEffectsLTFU;
 
 		//TB BD10-BH23 non-integrated clinic only
 		int maxMonthsLTFU;
@@ -1553,6 +1568,7 @@ public:
 		double rtcProbRestart[TB_RTC_TIME_CAT_NUM];
 		double rtcProbResume[TB_RTC_TIME_CAT_NUM];
 		double rtcProbRetest[TB_RTC_TIME_CAT_NUM];
+		double rtcProbNext[TB_RTC_TIME_CAT_NUM];
 
 		/* TB costs inputs*/
 		double untreatedCosts[COST_NUM_TYPES];
@@ -1632,334 +1648,185 @@ public:
 
 	}; /* end TBInputs */
 
-	/* ChronicOIInputs class contains inputs from the Chronic OI tab,
-		one per simulation context */
-	class ChronicOIInputs {
+	/* HBVInputs class is used to model Hepatitis B and contains inputs from the HBV tabs, one per simulation context */
+	class HBVInputs {
 	public:
-		/* Chronic OI Proph class */
-		class ChronicOIProph {
+		//HBV E3
+		bool enableHBV;
+		//HBV D8-J15
+		double initialDistributionHBVStatesHIVNeg[HBV_NUM_STATES];
+		double initialDistributionHBVStatesHIVPos[CD4_NUM_STRATA][HBV_NUM_STATES];
+		//HBV O4-T4
+		int HBVAgeBounds[HBV_AGE_CAT_NUM-1];
+		//HBV 010-X16
+		double probHBVInfectionHIVNeg[HBV_AGE_CAT_NUM];
+		double probHBVInfectionHIVPos[CD4_NUM_STRATA][HBV_AGE_CAT_NUM];
+		double hbvIncidGenderMult;
+
+		//Progression inputs
+		//HBV 023-AD62
+		// probability of developing Fibrosis
+		double hivNegNoFibToFib[HBV_AGE_CAT_NUM];
+		double hivPosNoFibToFib[CD4_NUM_STRATA][HBV_AGE_CAT_NUM];
+		double noFibToFibGenderMult;
+		
+		// transition from fibrosis to Cirrhosis
+		double hivNegFibToCirr[HBV_AGE_CAT_NUM];
+		double hivPosFibToCirr[CD4_NUM_STRATA][HBV_AGE_CAT_NUM];
+		double fibToCirrGenderMult;
+		
+		// transition from fibrosis to HCC
+		double hivNegFibToHCC[HBV_AGE_CAT_NUM];
+		double hivPosFibToHCC[CD4_NUM_STRATA][HBV_AGE_CAT_NUM];
+		double fibToHCCGenderMult;
+		
+		// transition from cirrhosis to ESLD
+		double hivNegCirrhosisToESLD[HBV_AGE_CAT_NUM];
+		double hivPosCirrhosisToESLD[CD4_NUM_STRATA][HBV_AGE_CAT_NUM];
+		double cirrhosisToESLDGenderMult;
+		
+		// transition from HCC to ESLD
+		double hivNegHCCtoESLD[HBV_AGE_CAT_NUM];
+		double hivPosHCCtoESLD[CD4_NUM_STRATA][HBV_AGE_CAT_NUM];
+		double HCCtoESLDGenderMult;
+		
+		//Hepatitis Flare
+		//HBV P68-U100
+		double probHepFlareHIVNeg[HBV_POS_NUM];
+		double probHepFlareHIVPos[CD4_NUM_STRATA][HBV_POS_NUM];
+		double meanFlareDuration;
+		double flareDurationSD;
+		double probTrueObservedFlare[HBV_NUM_STATES];
+		double probFalseObservedFlare[HBV_NUM_STATES];
+		//Hepatitis Mortality
+		//HBV Q104-U111
+		double probDeathHepFlareHIVNeg[HBV_POS_NUM];
+		double probDeathHepFlareHIVPos[CD4_NUM_STRATA][HBV_POS_NUM];
+		double probHBVDeathHIVNeg[HBV_POS_NUM];
+		double probHBVDeathHIVPos[CD4_NUM_STRATA][HBV_POS_NUM];
+		
+		//Surface Antigen Loss
+		//HBV Q115-Q128
+		double probHBsAgLossOffTreatment;
+		double hbsAgLossRateMultHepFlare;
+		int decayPeriodHBsAgLossRateMult;
+		double decayExponentHBsAgLossMult;
+		//Costs and QoL - Uninfected state in included in some cost arrays to prevent indexing errors but will be initialized to 0 and never accessed
+		//HBV AI5-AN19
+		double costUntreatedHBV[HBV_NUM_STATES];
+		double costTreatedHBV[HBV_NUM_STATES][HBV_TREATM_STAGE_NUM];
+		double costHepFlareUntreated;
+		double costHepFlareTreated[HBV_TREATM_STAGE_NUM];
+		//HBV AI24-AM27
+		double costHBVDeath[HBV_POS_NUM];
+		double costHepFlareDeath;
+		//HBV AL31-AL8
+		double cirrhosisQoLMod;
+		double HCCQoLMod;
+		double ESLDQoLMod;
+		double cirrhosisDeathQoLMod;
+		double HCCDeathQoLMod;
+		double ESLDDeathQoLMod;
+		//HBV Diagnostics D3
+		bool enableHBVDiagnostics;
+		//HBV Diagnostics C6-H17
+		bool HBVDiagnosticsInitPoliciesUseOrEvaluation;
+		bool HBVDiagnosticsInitPolicies[HBV_DIAG_INIT_POLICY_NUM];
+		double HBVDiagnosticsInitObsvFlareProb;
+		double HBVDiagnosticsInitObsvOIProb;
+		double HBVDiagnosticsInitCD4Bounds[2];
+		double HBVDiagnosticsIntvlTestEligibleProb[2];
+		int HBVDiagnosticsIntvlTestOfferFreq[2];
+		int HBVDiagnosticsInitMinMths; 
+		//HBV Diagnostics C23-I40
+		double probLinkToHBVCareAtDiag[HBV_NUM_STATES];
+		bool rtcForHIVAtHBVLinkage;
+		double probHIVDetectAtHBVLinkage[2];
+		double probHIVLinkageAtHBVDetect[2];
+		double probStartPrEPAtHBVLinkage[2];
+		double probHBVCareAtInitHIVNeg[HBV_POS_NUM];
+		double probHBVCareAtInitHIVPos[HBV_POS_NUM];
+		double HBVTestSensitivityHIVNeg;
+		double HBVTestSensitivityHIVPos[CD4_NUM_STRATA];
+		double HBVTestSpecificityHIVNeg;
+		double HBVTestSpecificityHIVPos[CD4_NUM_STRATA];
+		double probAcceptHBVTestHIVNeg;
+		double probAcceptHBVTestHIVPos[CD4_NUM_STRATA];
+		double probHBVTestResultPickup;
+		double probHBVStateTestingHIVNeg;
+		double probHBVStateTestingHIVPos[CD4_NUM_STRATA];
+		double costHBVTest;
+		bool useHBVTestAfterLinkage;
+		double HBVStateTestSensitivity[HBV_NUM_STATE_TESTS];
+		double HBVStateTestSpecificity[HBV_NUM_STATE_TESTS];
+		double probHBVStateTestResultPickup;
+		double mthsToHBVStateTestResultPickupMean;
+		double mthsToHBVStateTestResultPickupSD;
+		double costHBVStateTest[HBV_NUM_STATE_TESTS];
+		// HBV Treatment 
+		//HBV Treatment C5-C18
+		bool PrEPHasHBVEfficacy;
+		bool ARTRegimenHasHBVEfficacy[ART_NUM_LINES];
+		//HBV Treatment B25-F35
+		bool provideHBVTreatment[HBV_POS_NUM];
+		double probTreatmentLine[HBV_POS_NUM][HBV_REGIMENS_NUM];
+		//HBV Treatment C39 - E70
+		bool useHBVLTFU;
+		bool integratedHBVHIVClinic;
+		double probHBVLTFU[HBV_TREATM_STAGE_NUM][HBV_NUM_STATES + 1];
+		int minMonthsHBVLTFU;
+		int HBVLTFUStageBounds[2];
+		//RTC first index is stage, then HBV states + Hep Flare at last index
+		double probHBVRTC[3][HBV_NUM_STATES + 1];
+		/*Class for characteristics of drugs with efficacy against HBV*/
+		class HBVTreatment{
 		public:
-			double efficacyInfectionHIVNeg;
-			double efficacyInfectionHIVPos[CD4_NUM_STRATA];
-			int monthsOfEfficacyInfection;
-			int decayPeriodInfection;
-			double efficacyReinfectionHIVNeg;
-			double efficacyReinfectionHIVPos[CD4_NUM_STRATA];
-			double resistMultEfficacyReinfection;
-			int monthsOfEfficacyReinfection;
-			int decayPeriodReinfection;
-			double efficacyProgressionHIVNeg;
-			double efficacyProgressionHIVPos[CD4_NUM_STRATA];
-			double resistMultEfficacyProgression;
-			int monthsOfEfficacyProgression;
-			int decayPeriodProgression;
-			double probResistanceAfterFailure;
-			
-			double probMinorToxicityHIVNeg;
-			double probMinorToxicityOffART;
-			double probMinorToxicityOnART;	
-			double probMajorToxicityHIVNeg;
-			double probMajorToxicityOffART;
-			double probMajorToxicityOnART;
-			double probDeathMajorToxicity;
-
-			double costMonthly;
-			double costMinorToxicity;
-			double QOLModifierMinorToxicity;
-			double costMajorToxicity;
-			double QOLModifierMajorToxicity;
-		};
-
-		/*Class for characteristics of Chronic OI Tests*/
-		class ChronicOITest{
-		public:
-			//ChronicOIDiag
-			double probPositiveHIVNeg[CHRONIC_OI_NUM_STATES];
-			double probPositiveHIVPos[CHRONIC_OI_NUM_STATES][CD4_NUM_STRATA];
-			double probAcceptHIVNeg;
-			double probAcceptHIVPos[CD4_NUM_STRATA];
-			double probPickup;
-			int monthsToReset;
-			double timeToPickupMean;
-			double timeToPickupStdDev;
-
-			double cost;
-			double QOLMod;
-		};
-
-		/*Class for characteristics of Chronic OI Treatments*/
-		class ChronicOITreatment{
-		public:
-			double stage1Duration;
-			double totalDuration;
+			int stage1Duration;
 			double costInitial;
-			double costMonthly[CHRONIC_OI_TREATM_STAGE_NUM];
-			
-			//Treatment Outcomes
-			double probSuccessLatentHIVNeg;
-			double probSuccessActiveHIVNeg;
-			double probSuccessLatentHIVPos[CD4_NUM_STRATA];
-			double probSuccessActiveHIVPos[CD4_NUM_STRATA];
-			double resistMultProbSuccessLatent;
-			double resistMultProbSuccessActive;
+			double costMonthly;
+			double rateMultHBVInfectionHIVNeg[HBV_TREATM_STAGE_NUM];
+			double rateMultHBVInfectionHIVPos[CD4_NUM_STRATA][HBV_TREATM_STAGE_NUM];
+			double noFibToFibTreatMult[HBV_TREATM_STAGE_NUM];
+			double fibToCirrTreatMult[HBV_TREATM_STAGE_NUM];
+			double fibToHCCTreatMult[HBV_TREATM_STAGE_NUM];
+			double cirrhosisToESLDTreatMult[HBV_TREATM_STAGE_NUM];
+			double HCCtoESLDTreatMult[HBV_TREATM_STAGE_NUM];
+			double treatMultHepFlareHIVNeg[HBV_POS_NUM][HBV_TREATM_STAGE_NUM];
+			double treatMultHepFlareHIVPos[CD4_NUM_STRATA][HBV_POS_NUM][HBV_TREATM_STAGE_NUM];
+			double treatMultHepFlareMort[HBV_TREATM_STAGE_NUM];
+			double treatMultHBVMortHIVNeg[HBV_TREATM_STAGE_NUM];
+			double treatMultHBVMortHIVPos[CD4_NUM_STRATA][HBV_TREATM_STAGE_NUM];
+			double probHBsAgLossOnTreatment[HBV_TREATM_STAGE_NUM];
+			double treatInterruptFlareMult[HBV_POS_NUM];
+			int treatInterruptDecayPeriod[HBV_POS_NUM];
+			double decayExponentFlareMult;
+			int minMthsToFlareRisk;
+		};	
 
-			int treatDefaultTimeBounds[2];
-			double probTreatDefault[3];
-			double relapseMult;
-			int relapseMultDuration;
+		HBVTreatment HBVTreatments[HBV_NUM_TREATMENTS];
 
-			double probObsvEarlyFail;
-			double probEarlyFailObservedWithTest;
-			double costObsvEarlyFailureTest;
-			double probSwitchEarlyFail;
-			int nextLineAfterObsvEarlyFail;
-			int nextLineAfterFinishingFailed;
-
-			//Toxicity
-			double probMinorToxHIVNeg[CHRONIC_OI_TREATM_STAGE_NUM];
-			double probMajorToxHIVNeg[CHRONIC_OI_TREATM_STAGE_NUM];
-			double probMinorToxOffARTHIVPos[CHRONIC_OI_TREATM_STAGE_NUM];
-			double probMajorToxOffARTHIVPos[CHRONIC_OI_TREATM_STAGE_NUM];
-			double probMinorToxOnARTHIVPos[CHRONIC_OI_TREATM_STAGE_NUM];
-			double probMajorToxOnARTHIVPos[CHRONIC_OI_TREATM_STAGE_NUM];
-			int nextTreatNumMajorTox;
-			
-			double probToxDeathHIVNeg;
-			double probToxDeathOffARTHIVPos;
-			double probToxDeathOnARTHIVPos;
-
-			double costMinorToxHIVNeg;
-			double QOLModMinorToxHIVNeg;
-			double costMajorToxHIVNeg;
-			double QOLModMajorToxHIVNeg;
-
-			double costMinorToxHIVPos;
-			double QOLModMinorToxHIVPos;
-			double costMajorToxHIVPos;
-			double QOLModMajorToxHIVPos;
-
-			//Treatment as Prophylaxis
-			int minMthsForEfficacyAfterStop;
-			double efficacyInfectionHIVNeg;
-			double efficacyInfectionHIVPos[CD4_NUM_STRATA];
-			int monthsOfEfficacyInfection;
-			int decayPeriodInfection;
-			double efficacyReinfectionHIVNeg;
-			double efficacyReinfectionHIVPos[CD4_NUM_STRATA];
-			double resistMultEfficacyReinfection;
-			int monthsOfEfficacyReinfection;
-			int decayPeriodReinfection;
-			double efficacyProgressionHIVNeg;
-			double efficacyProgressionHIVPos[CD4_NUM_STRATA];
-			double resistMultEfficacyProgression;
-			int monthsOfEfficacyProgression;
-			int decayPeriodProgression;
-		};
-
-		/* Cohort Chronic OI initialization inputs */
-		//Chronic OI D4-D5
-		bool enableChronicOI;
-		bool isIntegrated;
-
-		//Chronic OI E17-K24
-		double probChronicOIStateAtEntryHIVNeg[CHRONIC_OI_NUM_STATES];
-		double probChronicOIStateAtEntryHIVPos[CD4_NUM_STRATA][CHRONIC_OI_NUM_STATES];
+		/*Class for toxicity inputs on HBV regimens (not ART or PrEP)*/
+		class HBVTreatmentToxicity{
+		public:
+			int toxicityProbStageBounds[2];
+			double majorToxicityProb[3];
+			double majorToxDurationMean;
+			double majorToxDurationSD;
+			bool majToxStopsAtTreatmentStop;
+			double majorToxCost;
+			double majorToxQoLMod;
+			double probDeathMajorToxicity;
+			int nextLineAfterTox;
+			double minorToxicityProb[3];
+			double minorToxDurationMean;
+			double minorToxDurationSD;
+			bool minToxStopsAtTreatmentStop;
+			double minorToxCost;
+			double minorToxQoLMod;
+		};	
 		
-		//Chronic OI E29-E35
-		double monthsSinceInitTreatStopMean;
-		double monthsSinceInitTreatStopStdDev;
-		double probInitProphResistance;
-		double probInitTreatmentResistance;
-
-		//Chronic OI E41-K48
-		double probChronicOISymptomsAtEntryHIVNeg[CHRONIC_OI_NUM_STATES];
-		double probChronicOISymptomsAtEntryHIVPos[CD4_NUM_STRATA][CHRONIC_OI_NUM_STATES];
-
-		/* Natural history inputs, Infection and reinfection */
-		//Chronic OI P6-V19
-		int incidenceAgeBounds[CHRONIC_OI_INFECT_NUM_AGE_CAT-1];
-		double probInfectionHIVNeg[CHRONIC_OI_INFECT_NUM_AGE_CAT];
-		double probInfectionHIVPos[CD4_NUM_STRATA][CHRONIC_OI_INFECT_NUM_AGE_CAT];
-		double infectionMultiplier[CHRONIC_OI_NUM_STATES];
-
-		/* Natural history inputs, Progression */
-		//Chronic OI Q25-Y34
-		int probProgressionMthThreshold;
-		double probProgressionHIVNeg[2];
-		double probProgressionHIVPos[2][CD4_NUM_STRATA];
-
-		/* Natural history inputs, Relapse */
-		//Chronic OI Q44-U79
-		double probRelapseFromLatentHIVNeg[2];
-		double probRelapseFromLatentHIVPos[CD4_NUM_STRATA][2];
-		
-		int activeRelapseMthThreshold;
-		double probRelapseActiveToLatentHIVNeg[2][2];
-		double probRelapseActiveToLatentHIVPos[CD4_NUM_STRATA][2][2];
-		double probRelapseActiveToActiveHIVNeg[2][2];
-		double probRelapseActiveToActiveHIVPos[CD4_NUM_STRATA][2][2];
-		
-		int monthRelapseUnfavorableOutcome;
-
-		//Chronic OI Q86-W93
-		double probChronicOISymptomsMonthHIVNeg[CHRONIC_OI_NUM_STATES];
-		double probChronicOISymptomsMonthHIVPos[CD4_NUM_STRATA][CHRONIC_OI_NUM_STATES];
-
-		//Chronic OI Q99-W124
-		int mortalityMthThreshold;
-		double probDeathHIVNeg[2];
-		double probDeathHIVPos[2][CD4_NUM_STRATA];
-		int mortMultTreatSuccessBounds[2];
-		double mortMultTreatSuccessHIVNeg[3];
-		double mortMultTreatSuccessHIVPos[CD4_NUM_STRATA][3];
-		int mortMultTreatFailureBounds[2];
-		double mortMultTreatFailureHIVNeg[3];
-		double mortMultTreatFailureHIVPos[CD4_NUM_STRATA][3];
-		//Chronic OI U100-W103
-		int mortMultTimeBounds[2];
-		double mortMultTime[3];
-
-		//Chronic OI Q130-Q137
-		bool enableSelfCure;
-		int selfCureTimeBounds[CHRONIC_OI_POS_NUM][2];
-		double selfCureProb[CHRONIC_OI_POS_NUM][3];
-	
-		/* Chronic OI prophylaxis inputs */
-		//Chronic OI AR5-AR9
-		int prophOrder[CHRONIC_OI_NUM_PROPHS];
-		int prophDuration[CHRONIC_OI_NUM_PROPHS];
-		//Chronic OI AR13-AW19
-		bool startProphUseOrEvaluationKnownPos;
-		bool startProphAllKnownPos;
-		double startProphObservedCD4Bounds[NUM_BOUNDS];
-		int startProphObsvHistChronicOIKnownPos;
-		int startProphARTStatusKnownPos;
-		
-		bool startProphUseOrEvaluationNotKnownPos;
-		bool startProphAllNotKnownPos;
-		int startProphObsvHistChronicOINotKnownPos;
-
-		//Chronic OI AS24-AV33
-		double probReceiveProphNotKnownPos;
-		double probReceiveProphKnownPosOffART;
-		double probReceiveProphOnART;
-		double monthsLagToProphStartMean;
-		double monthsLagToProphStartStdDev;
-		double probDropoffProph;
-
-		//Chronic OI AS37-AW41
-		bool stopProphUseOrEvaluationKnownPos;
-		double stopProphObservedCD4Bounds[NUM_BOUNDS];
-		int stopProphNumMonthsKnownPos;
-		bool stopProphMajorToxKnownPos;
-
-		bool stopProphUseOrEvaluationNotKnownPos;
-		int stopProphNumMonthsNotKnownPos;
-		bool stopProphMajorToxNotKnownPos;
-
-		//Chronic OI AR44
-		bool moveToNextProphAfterTox;
-
-		//Chronic OI AY6-BF73
-		ChronicOIProph chronicOIProphInputs[CHRONIC_OI_NUM_PROPHS];
-
-		/* Chronic OI LTFU inputs */
-		//Chronic OI BE3-BE4
-		bool useChronicOILTFU;
-		int monthsToLongTermEffectsLTFU;
-
-		//Chronic OI BD10-BH23 non-integrated clinic only
-		int maxMonthsLTFU;
-		double probLTFU[CHRONIC_OI_TREATM_STAGE_NUM][CHRONIC_OI_NUM_STATES];
-		double probRTCHIVNeg[CHRONIC_OI_NUM_STATES];
-		double probRTCHIVPos[CHRONIC_OI_NUM_STATES];
-
-		//Chronic OI BG26-BG27 integrated clinic only
-		bool allowChronicOIProphStartWhileHIVLTFU;
-		double probStopChronicOIProphAtHIVLTFU;
-
-		//Chronic OI BE33-BI36 both clinic types
-		int rtcTimeBounds[CHRONIC_OI_RTC_TIME_CAT_NUM-1];
-		double rtcProbUnlink[CHRONIC_OI_RTC_TIME_CAT_NUM];
-		double rtcProbRestart[CHRONIC_OI_RTC_TIME_CAT_NUM];
-		double rtcProbResume[CHRONIC_OI_RTC_TIME_CAT_NUM];
-
-		/* Chronic OI costs inputs*/
-		/* cost of untreated Latent or Active Chronic OI - other Chronic OI states have no untreated costs because they don't require treatment */
-		double untreatedCosts[CHRONIC_OI_POS_NUM][COST_NUM_TYPES];
-		/* Clinic-related costs for those in care for either diagnosis type */
-		double treatedCostsProviderVisit[CHRONIC_OI_DIAG_POS_NUM][COST_NUM_TYPES];
-		double treatedCostsMedVisit[CHRONIC_OI_DIAG_POS_NUM][COST_NUM_TYPES];
-		int frequencyVisitCosts[CHRONIC_OI_DIAG_POS_NUM];
-		int frequencyMedCosts[CHRONIC_OI_DIAG_POS_NUM];
-
-		/*Chronic OI death costs */
-		double costChronicOIDeath[COST_NUM_TYPES];
-		double costChronicOIDeathPeds[PEDS_COST_AGE_CAT_NUM][COST_NUM_TYPES];
-
-		/* QOL modifiers for Chronic OI */
-		double QOLModLatentChronicOI;
-		double QOLModActiveChronicOI;
-		double QOLModDeathActiveChronicOI;
-
-		/* Chronic OI Diagnostics inputs */
-		//Chronic OI Diagnostics E3-G14
-		bool enableChronicOIDiagnostics;
-		bool allowMultipleTests;
-		bool chronicOIDiagnosticsInitPoliciesUseOrEvaluation;
-		bool chronicOIDiagnosticsInitPolicies[CHRONIC_OI_DIAG_INIT_POLICY_NUM];
-		double chronicOIDiagnosticsInitSymptomsProb;
-		double chronicOIDiagnosticsInitWithOIProb;
-		double chronicOIDiagnosticsInitCD4Bounds[2];
-		int chronicOIDiagnosticsInitMonth;
-		int chronicOIDiagnosticsInitMinMths;
-
-		//Chronic OI Diagnostics C17-E20
-		int chronicOIDiagnosticsTestOrder[2][CHRONIC_OI_DIAG_TEST_ORDER_NUM];
-
-		//Chronic OI Diagnostics A24-K35
-		bool chronicOIDiagnosticSequenceMatrix[CHRONIC_OI_NUM_SYMP_STATES][CHRONIC_OI_TEST_RESULT_NUM];
-		
-		//Chronic OI Diagnostics A40-K63
-		bool chronicOIDiagnosticAllowIncomplete;
-		bool chronicOIDiagnosticAllowNoDiagnosis;
-		int chronicOIDiagnosticResultMatrix1Test[CHRONIC_OI_NUM_SYMP_STATES][CHRONIC_OI_TEST_RESULT_NUM];
-		int chronicOIDiagnosticResultMatrix2Tests[CHRONIC_OI_NUM_SYMP_STATES][CHRONIC_OI_TEST_RESULT_NUM][CHRONIC_OI_TEST_RESULT_NUM];
-
-		double probProvisionalDiagnosisNoTestsAvail[CHRONIC_OI_NUM_SYMP_STATES][CHRONIC_OI_DIAG_STATE_NUM];
-		//Chronic OI Diagnostics F79-84
-		double probLinkChronicOICareIntegrated[CHRONIC_OI_DIAG_POS_NUM];
-		double probLinkChronicOICareNonIntegrated[CHRONIC_OI_DIAG_POS_NUM];
-		double probLinkChronicOICareProvisionalDiag[CHRONIC_OI_DIAG_POS_NUM];
-		bool RTCForHIVUponLinkageIntegrated;
-
-		//Chronic OI Diagnostics D73-74
-		double probHIVDetUponLinkageIntegrated;
-		double probHIVDetUponLinkageNonIntegrated;
-
-		double chronicOIDiagInitInLatentTreatment[CHRONIC_OI_NUM_STATES];
-		double chronicOIDiagInitInActiveTreatment[CHRONIC_OI_NUM_STATES];
-
-		ChronicOITest chronicOITests[SimContext::CHRONIC_OI_NUM_TESTS];
-
-		//ChronicOITreat C5-G14
-		double chronicOITreatmentProbInitialLine[CHRONIC_OI_DIAG_POS_NUM][CHRONIC_OI_NUM_TREATMENTS];
-
-		//ChronicOITreat C20-F29
-		double chronicOITreatmentProbRepeatLine[CHRONIC_OI_NUM_TREATMENTS];
-		int chronicOITreatmentMaxRepeats[CHRONIC_OI_NUM_TREATMENTS];
-		double chronicOITreatmentProbResistAfterFail[CHRONIC_OI_NUM_TREATMENTS];
-		double chronicOITreatmentProbResistAfterDefault[CHRONIC_OI_NUM_TREATMENTS];
-		double monthsLagToTreatMean;
-		double monthsLagToTreatStdDev;
-		double monthsLagToARTInitMean;
-		double monthsLagToARTInitStdDev;
-		bool stopARTAtTreatmentInit;
-
-		ChronicOITreatment chronicOITreatments[SimContext::CHRONIC_OI_NUM_TREATMENTS];
-
-	}; /* end ChronicOIInputs */
-
+		HBVTreatmentToxicity HBVTreatTox[HBV_REGIMENS_NUM];
+	}; /* end HBVInputs */
 
 	/* QOLInputs class contains inputs from the QOL tab,
 		one per simulation context */
@@ -2002,13 +1869,15 @@ public:
 		double initialHIVDistribution[HIV_INF_NUM];
 		//HIVTest P5-Q5
 		double initialRiskDistribution[HIV_BEHAV_NUM];
-		//HIVTest L12-M12
+		//HIVTest L11-M11
 		double initialAcuteCD4DistributionMean;
 		double initialAcuteCD4DistributionStdDev;
-		//HIVTest L17-R17
-		double initialAcuteHVLDistribution[CD4_NUM_STRATA][HVL_NUM_STRATA];
+		//HIVTest L16-R17
+		double initialAcuteHVLDistribution[2][CD4_NUM_STRATA][HVL_NUM_STRATA];
 		//HIVTest O27-T46
 		double probHIVInfection[GENDER_NUM][AGE_CAT_HIV_INC][HIV_BEHAV_NUM];
+		//HIVTest W25
+		double indetResultIncRateMult;
 		
 		// HIVTest K26-L33
 		bool useHIVIncReductionMult;
@@ -2042,84 +1911,180 @@ public:
 		double HIVDeathQOLHIVUndetected;
 		double backgroundMortDeathQOLHIVUndetected;
 
-		//HIVTest AD5-AD9
-		int HIVRegularTestingStartAge;
-		int HIVRegularTestingStopAge;
-		//HIVTest AH6-AI10
-		int HIVTestingInterval[HIV_TEST_FREQ_NUM];
-		double HIVTestingProbability[HIV_TEST_FREQ_NUM];
-	
-		//HIVTest AF15-AJ24
-		double HIVTestAcceptDistribution[HIV_EXT_INF_NUM][TEST_ACCEPT_NUM];
-		double HIVTestAcceptProb[HIV_EXT_INF_NUM][TEST_ACCEPT_NUM];
-		
-		//HIVTest AF28-AI34
-		double HIVTestReturnProb[HIV_EXT_INF_NUM];
-		double HIVTestPositiveProb[HIV_INF_NUM];
-		double HIVTestPositiveCost[HIV_INF_NUM];
-		double HIVTestNegativeCost[HIV_INF_NUM];
-		double HIVTestPositiveQOLModifier[HIV_INF_NUM];
-		double HIVTestNegativeQOLModifier[HIV_INF_NUM];
-		//HIV test perform cost is stratified by HIV_INF in the input file but expanded via copying the HIV negative cost upon reading into the model, for consistency with the initial cost
-		double HIVTestCost[HIV_EXT_INF_NUM];
-
-		//HIVTest AF38-AJ39
-		double HIVTestInitialCost[HIV_EXT_INF_NUM];
-		double HIVTestNonReturnCost[HIV_EXT_INF_NUM];
-		
-		//HIVTest AF43-AJ48 
-		double HIVBackgroundAcceptProb[HIV_EXT_INF_NUM];
-		double HIVBackgroundReturnProb[HIV_EXT_INF_NUM];
-		double HIVBackgroundPositiveProb[HIV_EXT_INF_NUM];
-		double HIVBackgroundTestCost[HIV_EXT_INF_NUM];
-		double HIVBackgroundPositiveCost[HIV_EXT_INF_NUM];
-		double HIVBackgroundNegativeCost[HIV_EXT_INF_NUM];
-		//HIVTest AF50
-		int HIVBackgroundStartAge;
-		//HIVTest AF51 
-		double HIVBackgroundProbLinkage;
-
-		//HIVTest AF55-AH55
-		double HIVTestDetectionCost[HIV_POS_NUM];
-
-		//HIVTest AO4
-		int PrEPDropoutThreshold;
-		//HIVTest AO5
-		bool dropoutThresholdFromPrEPStart;
-		
-		//HIVTest AO9:AP16 
-		double PrEPHIVTestAcceptProb[HIV_BEHAV_NUM];
+		//HIVTest AF5:AG12 
 		double PrEPInitialDistribution[HIV_BEHAV_NUM];
 		bool PrEPAfterRollout[HIV_BEHAV_NUM];
-		double PrEPDropoutPreThreshold[HIV_BEHAV_NUM];
-		double PrEPDropoutPostThreshold[HIV_BEHAV_NUM];
 		double PrEPCoverage[HIV_BEHAV_NUM];
 		int PrEPRolloutDuration[HIV_BEHAV_NUM];
 		double PrEPShape[HIV_BEHAV_NUM];
+		int doseFreqPrEP;
+		int decayPeriodPrEP;
 
-		//HIVTest AO30:AP32 
-		double PrEPQOL[HIV_BEHAV_NUM];
-		double costPrEPMonthly[HIV_BEHAV_NUM];
+		//HIVTest BD6:BE6, BB31:BC31
+		int PrEPHIVTestFreq[HIV_BEHAV_NUM];
+		double PrEPHIVTestAcceptProb[HIV_BEHAV_NUM];
+
+		//HIVTest AE47-AF49
 		double costPrEPInitial[HIV_BEHAV_NUM];
+		double costPrEPRoutine[HIV_BEHAV_NUM];
+		double PrEPQOL[HIV_BEHAV_NUM];
 		
-		//HIVTest AU6-AZ25
+		//HIVTest AP11-AS60
+		double prepAdherenceBaselineLogitMean;
+		double prepAdherenceBaselineLogitStdDev;
+		double prepAdherenceFemale;
+		double prepAdherenceHighRisk;
+		double prepAdherenceAge[AGE_CAT_HIV_INC];
 		double PrEPIncidence[GENDER_NUM][AGE_CAT_HIV_INC][HIV_BEHAV_NUM];
+
+		//HIVTest AN75-AS86
+		double prepResponseStrataBounds[PREP_HET_NUM_STRATA-1];
+		double postPrepResponseBaselineLogitMean[PREP_HET_NUM_STRATA];
+		double postPrepResponseBaselineLogitStdDev[PREP_HET_NUM_STRATA];
 		
-		//HIVTEST BH5-BJ10
+		//HIVTest AM63:AO63, AE52:AG52, AF96:AG96, AT64:AT65
+		double responseThresholdPrEP[PREP_NUM_OUTCOMES][RESP_NUM_TYPES-1];
+		double responseExponentPrEPEff;
+		double prepResistancePenalty;
+		double propPrepCostNonResponders;
+		//HIVTest AM66:AN66
+		double decayDecrementMean;
+		double decayDecrementStdDev;
+		//HIVTest AT67
+		double propINSTIEligible;
+
+		//HIVTest AE56-AH62
+		int PrEPLTFURiskThreshold;
+		double responseThresholdPrEPLTFU[PREP_DROPOUT_NUM][RESP_NUM_TYPES-1];
+		double responseValuePrEPLTFU[PREP_DROPOUT_NUM][RESP_NUM_TYPES-1];
+
+		//HIVTest AE65-AG74
+		int PrEPMinMonthsLost;
+		int PrEPLTFUStageBounds[2];
+		double PrEPRTCBackground[PREP_LTFU_STAGE_NUM];
+		double PrEPRTCFemale[PREP_LTFU_STAGE_NUM];
+		double PrEPRTCHighRisk[PREP_LTFU_STAGE_NUM];
+
+		//HIVTest AF96:AM126
+		int PrEPToxAgeBounds[PREP_AGE_CAT_NUM-1];
+		int PrEPToxStageBounds[2][PREP_AGE_CAT_NUM];
+		double PrEPMajorToxicityProb[3][PREP_AGE_CAT_NUM];
+		double PrEPMajorToxDurationMean[PREP_AGE_CAT_NUM];
+		double PrEPMajorToxDurationSD[PREP_AGE_CAT_NUM];
+		bool PrEPMajToxStopsAtPrEPStop[PREP_AGE_CAT_NUM];
+		double PrEPCostMajorTox[PREP_AGE_CAT_NUM];
+		double PrEPQoLModMajorTox[PREP_AGE_CAT_NUM];
+		double probDeathMajorPrEPToxicity[PREP_AGE_CAT_NUM];
+		bool stopPrEPAtMajorTox[PREP_AGE_CAT_NUM];
+		double PrEPMinorToxicityProb[3][PREP_AGE_CAT_NUM];
+		double PrEPMinorToxDurationMean[PREP_AGE_CAT_NUM];
+		double PrEPMinorToxDurationSD[PREP_AGE_CAT_NUM];
+		bool PrEPMinToxStopsAtPrEPStop[PREP_AGE_CAT_NUM];
+		double PrEPCostMinorTox[PREP_AGE_CAT_NUM];
+		double PrEPQoLModMinorTox[PREP_AGE_CAT_NUM];
+		
+		//HIVTest AZ6-AZ10
+		int HIVRegularTestingStartAge;
+		int HIVRegularTestingStopAge;
+		//HIVTest BD9-BE13
+		int HIVTestingInterval[HIV_TEST_FREQ_NUM];
+		double HIVTestingProbability[HIV_TEST_FREQ_NUM];
+	
+		//HIVTest BB19-BF28
+		double HIVTestAcceptDistribution[HIV_EXT_INF_NUM][TEST_ACCEPT_NUM];
+		double HIVTestAcceptProb[HIV_EXT_INF_NUM][TEST_ACCEPT_NUM];
+		//HIVTest BB36-BC50
+		int routineScreeningAssays[2];
+		int prePrEPScreeningAssays[2];
+		int ARVExposureHorizon;
+		double probObservedARV[2];
+
+		//HIVTest BB56-BF57
+		double HIVTestInitialCost[HIV_EXT_INF_NUM];
+		double HIVTestNonReturnCost[HIV_EXT_INF_NUM];
+		
+		/** Class for user-defined adultd HIV test characteristics */
+		class AdultHIVTest {
+		public:
+
+			/** Test result by PrEP efficacy and true HIV state */
+			double probNegativeResult[2][HIV_INF_NUM];
+			double probPositiveResult[2][HIV_INF_NUM];		
+			double windowPeriodDist[SCREEN_DELAY_NUM];
+			double returnProb;
+			double returnTimeDist[SCREEN_DELAY_NUM];
+			double indeterminacyDurationMean[HIV_INF_NUM];
+			double indeterminacyDurationSD[HIV_INF_NUM];
+			double indeterminacyCostMonthly[HIV_INF_NUM];
+			double probPausePrEP;
+			double performCost;
+			// Input sheet has 3 colunns for cost and QoL; array is padded up to 5 for convenience upon reading in
+			double returnCost[TEST_RESULT_NUM];
+			double returnQOLMod[TEST_RESULT_NUM];
+		};
+		//HIVTest BS7-CZ45
+		AdultHIVTest adultHIVTests[HIV_NUM_TESTS];
+
+		//HIVTest BB63-BD68
 		double CD4TestAcceptProb[HIV_POS_NUM];
 		double CD4TestReturnProb[HIV_POS_NUM];
 		double CD4TestInitialCost[HIV_POS_NUM];
 		double CD4TestCost[HIV_POS_NUM];
 		double CD4TestNonReturnCost[HIV_POS_NUM];
 		double CD4TestReturnCost[HIV_POS_NUM];
-		//HIVTEST BH11-BH13
+		//HIVTEST BB69-BB71
 		double CD4TestStdDevPercentage;
 		double CD4TestBiasMean;
 		double CD4TestBiasStdDevPercentage;
 		
-		//HIVTEST BG16-BL16
-		double CD4TestLinkageProb[CD4_NUM_STRATA];
+		//HIVTest BB75-BH76
+		double probLinkObsvCD4[CD4_NUM_STRATA];
+		double probLinkNoCD4Test[2];
+		
+		//HIVTest BB85-AF90
+		double HIVBackgroundAcceptProb[HIV_EXT_INF_NUM];
+		double HIVBackgroundReturnProb[HIV_EXT_INF_NUM];
+		double HIVBackgroundPositiveProb[HIV_EXT_INF_NUM];
+		double HIVBackgroundTestCost[HIV_EXT_INF_NUM];
+		double HIVBackgroundPositiveCost[HIV_EXT_INF_NUM];
+		double HIVBackgroundNegativeCost[HIV_EXT_INF_NUM];
+		//HIVTest BB80
+		int HIVBackgroundStartAge;
+		//HIVTest BB92 
+		double HIVBackgroundProbLinkage;
+
+		//HIVTest BB98-BB104
+		double HIVTestDetectionCost[HIV_POS_NUM];
+		bool allowFalsePosInScreening;
 	}; /* end HIVTestInputs */
+
+	/** Holds test state of pending user-defined Adult HIV test results*/
+	class HIVTestState{
+    public:
+		// Whether a test result is pending
+		bool isPending;
+        // Month the test was administered
+        int monthAdministered;
+        // Month the test is scheduled to return
+        int monthToReturn;
+        // Test result
+        SimContext::TEST_RESULT result;
+        // Number of the HIV test administered
+        int testNum;
+	};
+
+	/** Holds state for resolving indeterminate HIV test results*/
+	class HIVFollowUpState{
+    public:
+		// Whether an indeterminate result is being resolved
+		bool isPending;
+        // Month the indeterminacy period is supposed to end
+        int monthToResolve;
+		// Whether this indeterminate result triggered a PrEP pause
+		bool pausedPrEP;
+        // Number of the HIV test which produced this indeterminate result
+        int testNum;
+	};
 
 	/* PedsInputs class contains inputs from the Peds tab,
 	 * 	one per simulation context */
@@ -2242,7 +2207,7 @@ public:
 		double probAcuteOIEarly[OI_NUM][PEDS_AGE_EARLY_NUM][PEDS_CD4_PERC_NUM][HIST_NUM];
 		//Peds R309-AF321
 		double probAcuteOILate[OI_NUM][CD4_NUM_STRATA][HIST_NUM];
-		//Peds R326-Y390 
+		//Peds R326-Y390
 		double probDeathAcuteOITreatedEarly[OI_NUM][PEDS_CD4_PERC_NUM][HIST_NUM];
 		double probDeathAcuteOIUntreatedEarly[OI_NUM][PEDS_CD4_PERC_NUM][HIST_NUM];
 		double probDeathAcuteOITreatedLate[OI_NUM][CD4_NUM_STRATA][HIST_NUM];
@@ -2353,7 +2318,7 @@ public:
 		one for each ART line in the simulation context */
 	class PedsARTInputs {
 	public:
-		//PedsARTs G5-H10
+		//PedsARTs C5-H10
 		double costInitial[PEDS_ART_COST_AGE_CAT_NUM];
 		double costMonthly[PEDS_ART_COST_AGE_CAT_NUM];
 
@@ -2716,7 +2681,7 @@ public:
 	const CHRMsInputs *getCHRMsInputs();
 	const CostInputs *getCostInputs();
 	const TBInputs *getTBInputs();
-	const ChronicOIInputs *getChronicOIInputs();
+	const HBVInputs *getHBVInputs();
 	const QOLInputs *getQOLInputs();
 	const HIVTestInputs *getHIVTestInputs();
 	const PedsInputs *getPedsInputs();
@@ -2747,7 +2712,7 @@ private:
 	CHRMsInputs chrmsInputs;
 	CostInputs costInputs;
 	TBInputs tbInputs;
-	ChronicOIInputs chronicOIInputs;
+	HBVInputs hbvInputs;
 	QOLInputs qolInputs;
 	HIVTestInputs testingInputs;
 	PedsInputs pedsInputs;
@@ -2773,7 +2738,7 @@ private:
 	void readCHRMsInputs();
 	void readCostInputs();
 	void readTBInputs();
-	void readChronicOIInputs();
+	void readHBVInputs();
 	void readQOLInputs();
 	void readHIVTestInputs();
 	void readPedsInputs();
@@ -2784,7 +2749,33 @@ private:
 	void readAdolescentARTInputs();
 	bool readAndSkipPast(const char* searchStr, FILE* file);
 	bool readAndSkipPast2(const char* searchStr1, const char *searchStr2, FILE *file);
+	/* optional function prints out a debugging file (.in_debug) to verify inputs have been read in correctly, called at the end of readInputs */
+	void printNewInputs();
 
+	void printRunSpecsInputs(FILE* printFile);
+	void printOutputInputs(FILE* printFile);
+	void printCohortInputs(FILE* printFile);
+	void printTreatmentInputsPart1(FILE* printFile);
+	void printTreatmentInputsPart2(FILE* printFile);
+	void printLTFUInputs(FILE* printFile);
+	void printHeterogeneityInputs(FILE* printFile);
+	void printSTIInputs(FILE* printFile);
+	void printProphInputs(FILE* printFile);
+	void printPedsProphInputs(FILE* printFile);
+	void printARTInputs(FILE* printFile);
+	void printNatHistInputs(FILE* printFile);
+	void printCHRMsInputs(FILE* printFile);
+	void printCostInputs(FILE* printFile);
+	void printTBInputs(FILE* printFile);
+	void printHBVInputs(FILE* printFile);
+	void printQOLInputs(FILE* printFile);
+	void printHIVTestInputs(FILE* printFile);
+	void printPedsInputs(FILE* printFile);
+	void printPedsARTInputs(FILE* printFile);
+	void printPedsCostInputs(FILE* printFile);
+	void printEIDInputs(FILE* printFile);
+	void printAdolescentInputs(FILE* printFile);
+	void printAdolescentARTInputs(FILE* printFile);
 };
 
 /* getRunSpecsInputs returns a const pointer to the RunSpecsInputs data class */
@@ -2867,9 +2858,9 @@ inline const SimContext::TBInputs *SimContext::getTBInputs() {
 	return &tbInputs;
 }
 
-/* getChronicOIInputs returns a const pointer to the ChronicOIInputs data class */
-inline const SimContext::ChronicOIInputs *SimContext::getChronicOIInputs() {
-	return &chronicOIInputs;
+/* getHBVInputs returns a const pointer to the HBVInputs data class */
+inline const SimContext::HBVInputs *SimContext::getHBVInputs() {
+	return &hbvInputs;
 }
 
 /* getQOLInputs returns a const pointer to the QOLInputs data class */

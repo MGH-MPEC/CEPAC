@@ -27,29 +27,30 @@ void BehaviorUpdater::performInitialUpdates() {
 	}
 	setNextAdherenceIntervention(nextIndex);
 
+	setAgeBasedAherenceState(false, SimContext::NOT_APPL);
+	// Wait until the monthly updates to initialize the next age based-adjustment for incident cases since they might transition to a new age range before getting HIV
+	if(patient->getDiseaseState()->isPrevalentHIVCase){
+		int adjustmentAgeCat = getAgeBasedAdjustmentIndex(patient->getGeneralState()->ageMonths);
+		setNextAgeBasedAdherencePeriod(adjustmentAgeCat);
+	}
 } /* end performInitialUpdates */
 
 /** \brief performMonthlyUpdates perform all of the state and statistics updates for a simulated month */
 void BehaviorUpdater::performMonthlyUpdates() {
-
+	// Initialize the next age based-adjustment for incident cases immediately after infection since they might transition to a new age range before getting HIV
+	if(!patient->getDiseaseState()->isPrevalentHIVCase && patient->getDiseaseState()->monthOfHIVInfection == patient->getGeneralState()->monthNum){
+		int adjustmentAgeCat = getAgeBasedAdjustmentIndex(patient->getGeneralState()->ageMonths);
+		setNextAgeBasedAdherencePeriod(adjustmentAgeCat);
+	}
+	// There are several scenarios which will trigger ART response updates for people on ART
+	bool updateARTResponse = false;
 	/** check to see if should stop adherence intervention */
 	if (patient->getGeneralState()->isOnAdherenceIntervention){
 		if (patient->getGeneralState()->monthToEndAdherenceIntervention <= patient->getGeneralState()->monthNum){
 			//end intervention
 			setAdherenceInterventionState(false);
+			updateARTResponse = true;
 
-			//check to see if patient is on ART, and if so reset the ART response to remove the adjustment from the intervention
-			if (patient->getARTState()->isOnART){
-				double onARTLogit;
-				//Check to see if ART regimen-specific logit adjustment has a duration; if they exceeded the duration the regimen-specific logit adjustment will no longer be added - these are separate from the intervention's own extra adjustment and its duration 
-				if (patient->getARTState()->enableDurationCurrRegimenResponseIncrement &&
-						patient->getGeneralState()->monthNum > patient->getARTState()->monthToStopCurrRegimenResponseIncrement)
-					onARTLogit = patient->getARTState()->responseLogitCurrRegimenPreIncrement;
-				else
-					onARTLogit = patient->getARTState()->responseLogitCurrRegimenBase;
-
-				setCurrARTResponse(onARTLogit);
-			}
 			// Output tracing if enabled
 			if (patient->getGeneralState()->tracingEnabled) {
 				tracer->printTrace(1, "**%d PATIENT STOPPED ADHERENCE INTERVENTION;\n", patient->getGeneralState()->monthNum);
@@ -65,7 +66,7 @@ void BehaviorUpdater::performMonthlyUpdates() {
 				simContext->getHeterogeneityInputs()->interventionDurationSD[intvIndex],30000, patient);
 		duration = (int)(duration + 0.5);
 		setAdherenceInterventionState(true, intvIndex, duration);
-
+		updateARTResponse = true;
 		/** roll for coefficient adjustment */
 		double adjustment = -1;
 		double responseMean = simContext->getHeterogeneityInputs()->interventionAdjustmentMean[intvIndex];
@@ -84,18 +85,6 @@ void BehaviorUpdater::performMonthlyUpdates() {
 		}
 
 		setAdherenceInterventionResponseAdjustment(adjustment);
-
-		if (patient->getARTState()->isOnART){
-			double onARTLogit;
-			//Check to see if ART regimen-specific logit adjustment has a duration; if they exceeded that duration the regimen-specific logit adjustment will no longer be added, but the intervention adjustment will be added 
-			if (patient->getARTState()->enableDurationCurrRegimenResponseIncrement &&
-					patient->getGeneralState()->monthNum > patient->getARTState()->monthToStopCurrRegimenResponseIncrement)
-				onARTLogit = patient->getARTState()->responseLogitCurrRegimenPreIncrement;
-			else
-				onARTLogit = patient->getARTState()->responseLogitCurrRegimenBase;
-
-			setCurrARTResponse(onARTLogit + adjustment);
-		}
 
 		//add cost of intervention startup
 		incrementCostsInterventionInit(simContext->getHeterogeneityInputs()->interventionCostInit[intvIndex]);
@@ -122,12 +111,87 @@ void BehaviorUpdater::performMonthlyUpdates() {
 				simContext->getLTFUInputs()->propInterventionCost[patient->getMonitoringState()->careState]);
 	}
 
-	/** Check if this is the month to end regimen specific logit adjustment has a duration; adjustments from interventions will still be made to their response on the current regimen */
-	if (patient->getARTState()->isOnART && patient->getARTState()->enableDurationCurrRegimenResponseIncrement && patient->getGeneralState()->monthNum == patient->getARTState()->monthToStopCurrRegimenResponseIncrement){
-		double interventionAdjust = 0;
-		if (patient->getGeneralState()->isOnAdherenceIntervention)
-			interventionAdjust = patient->getGeneralState()->responseLogitAdherenceInterventionIncrement;
-		setCurrARTResponse(patient->getARTState()->responseLogitCurrRegimenPreIncrement + interventionAdjust);
+	//Check whether they should stop an age-based adherence adjustment
+	if (patient->getGeneralState()->hasAgeBasedAdjustment){
+		int adjustmentIndex = patient->getGeneralState()->currAdjustmentPeriod;
+		if ((patient->getGeneralState()->ageMonths / 12) > simContext->getHeterogeneityInputs()->ageBasedAdjustmentEndAge[adjustmentIndex]){
+			//end intervention
+			setAgeBasedAherenceState(false, SimContext::NOT_APPL);
+			updateARTResponse = true;
+
+			// Output tracing if enabled
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d PATIENT STOPPED AGE-BASED ADHERENCE ADJUSTMENT\n", patient->getGeneralState()->monthNum);
+			}
+		}
+		//Next adjustment should always be set immediately after becoming eligible for starting any new adjustment in order to sync it with their changing age
+		int newIndex = getAgeBasedAdjustmentIndex(patient->getGeneralState()->ageMonths);
+		setNextAgeBasedAdherencePeriod(newIndex);
+	} //end checking whether to stop age-based adherence adjustment	
+
+	//Check whether it is time to start a new age-based adherence adjustment
+	if(!patient->getGeneralState()->hasAgeBasedAdjustment && patient->getGeneralState()->nextAdjustmentPeriod != SimContext::NOT_APPL){
+		int adjustmentIndex = patient->getGeneralState()->nextAdjustmentPeriod;
+		if(patient->getGeneralState()->ageMonths >= simContext->getHeterogeneityInputs()->ageBasedAdjustmentBeginAge[adjustmentIndex] * 12){
+			setAgeBasedAherenceState(true, adjustmentIndex);
+			updateARTResponse = true;
+			/** roll for coefficient adjustment */
+			double adjustment = -1;
+			double responseMean = simContext->getHeterogeneityInputs()->ageBasedAdjustmentMean[adjustmentIndex];
+			double responseSD = simContext->getHeterogeneityInputs()->ageBasedAdjustmentSD[adjustmentIndex];
+				SimContext::HET_ART_LOGIT_DISTRIBUTION responseDist = simContext->getHeterogeneityInputs()->ageBasedAdjustmentDistribution[adjustmentIndex];
+			if (responseDist == SimContext::HET_ART_LOGIT_DISTRIBUTION_NORMAL)
+				adjustment = CepacUtil::getRandomGaussian(responseMean, responseSD, 30200, patient);
+			else if (responseDist == SimContext::HET_ART_LOGIT_DISTRIBUTION_TRUNC_NORMAL){
+				while (adjustment < 0)
+					adjustment = CepacUtil::getRandomGaussian(responseMean, responseSD, 30123, patient);
+			}
+			else{
+				while (adjustment < 0)
+					adjustment = CepacUtil::getRandomGaussian(responseMean, responseSD, 30127, patient);
+				adjustment = adjustment * adjustment;
+			}
+			setAgeBasedAdherenceAdjustment(adjustment);
+			
+			//add any startup cost associated with this age-based change/intervention
+			incrementCostsInterventionInit(simContext->getHeterogeneityInputs()->ageBasedAdjustmentCostInit[adjustmentIndex]);
+
+			// Output tracing if enabled
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "**%d PATIENT STARTED AGE-BASED ADHERENCE ADJUSTMENT PERIOD %d; Coefficient adjustment:%lf, $ %1.0lf;\n", patient->getGeneralState()->monthNum, adjustmentIndex, patient->getGeneralState()->responseLogitAgeBasedAherenceIncrement, patient->getGeneralState()->costsDiscounted);
+			}
+		}
+	}	
+
+	//add monthly costs associated with age-based adherence changes/interventions
+	if (patient->getGeneralState()->hasAgeBasedAdjustment){
+		incrementCostsInterventionMonthly(simContext->getHeterogeneityInputs()->ageBasedAdjustmentCostMonthly[patient->getGeneralState()->currAdjustmentPeriod]*
+				simContext->getLTFUInputs()->propInterventionCost[patient->getMonitoringState()->careState]);
+	}
+
+	/** Check whether the ART response needs to be updated this month - whether due to ending the duration of a regimen-specific adjustment, ending/starting an intervention, or ending/starting an age-based adherence adjustment */
+	if (patient->getARTState()->isOnART){
+		/** Check if this is the month to end a regimen specific logit adjustment that has a duration; adjustments from interventions will still be made to their response on the current regimen */
+		if(patient->getARTState()->enableDurationCurrRegimenResponseIncrement && patient->getGeneralState()->monthNum == patient->getARTState()->monthToStopCurrRegimenResponseIncrement){
+			updateARTResponse = true;
+		}
+		if(updateARTResponse){
+			double onARTLogit = 0;
+			double interventionAdjust = 0;
+			//Check to see if ART regimen-specific logit adjustment has a duration; if they exceeded the duration the regimen-specific logit adjustment will no longer be added - these are separate from the intervention adjustments and their durations as well as the age-based adherence changes
+			if (patient->getARTState()->enableDurationCurrRegimenResponseIncrement &&
+				patient->getGeneralState()->monthNum >= patient->getARTState()->monthToStopCurrRegimenResponseIncrement)
+					onARTLogit += patient->getARTState()->responseLogitCurrRegimenPreIncrement;
+				else
+					onARTLogit += patient->getARTState()->responseLogitCurrRegimenBase;
+			// add age-based adjustment if any 
+			if (patient->getGeneralState()->isOnAdherenceIntervention)
+				interventionAdjust += patient->getGeneralState()->responseLogitAdherenceInterventionIncrement;
+			if (patient->getGeneralState()->hasAgeBasedAdjustment){
+				interventionAdjust += patient->getGeneralState()->responseLogitAgeBasedAherenceIncrement;
+			}
+			setCurrARTResponse(onARTLogit + interventionAdjust);
+		}	
 	}
 
 	/** Return if LTFU is not enabled */
@@ -138,17 +202,11 @@ void BehaviorUpdater::performMonthlyUpdates() {
 	if (patient->getMonitoringState()->currLTFUState == SimContext::LTFU_STATE_LOST) {
 		/** Return if we have not reached min months and there is not an acute OI */
 		int monthsLost = patient->getGeneralState()->monthNum - patient->getMonitoringState()->monthOfLTFUStateChange;
-
-		//Evaluate whether they have an active Chronic OI with symptoms that started this month, which would override the minimum months lost.
-		bool hasNewChrOISymptoms = false;
-		if(patient->getChronicOIState()->currTrueChronicOIState == SimContext::CHRONIC_OI_STATE_ACTIVE && patient->getChronicOIState()->currChronicOISymptoms && patient->getChronicOIState()->monthOfSymptomStart == patient->getGeneralState()->monthNum){
-			hasNewChrOISymptoms = true;
-		}
-		
 		if ((monthsLost < simContext->getLTFUInputs()->minMonthsRemainLost) &&
-			!(patient->getDiseaseState()->hasCurrTrueOI || hasNewChrOISymptoms)){
+			!patient->getDiseaseState()->hasCurrTrueOI){
 			return;
 		}
+			
 
 		/** Calculate the probability of return to care */
 		double logitRTC = simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_BACKGROUND];
@@ -165,30 +223,30 @@ void BehaviorUpdater::performMonthlyUpdates() {
 		if(patient->getTBState()->monthOfTBPosDiagnosis != SimContext::NOT_APPL && patient->getGeneralState()->monthNum == patient->getTBState()->monthOfTBPosDiagnosis + 1){
 			logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_TBPOS];
 		}
-		if (hasNewChrOISymptoms){
-			logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_CHRONICOISYMP];
-		}
 		double probRTC = pow(1 + exp(0 - logitRTC), -1);
 
 		/** Roll for return to care and update state if it occurs */
 		double randNum = CepacUtil::getRandomDouble(30020, patient);
 		if (randNum < probRTC) {
 			setCurrLTFUState(SimContext::LTFU_STATE_RETURNED);
-			/** Set TB RTC if TB module and TB LTFU are enabled and patient is currently TB LTFU from integrated HIV/TB clinic*/
-			if ((patient->getTBState()->careState == SimContext::TB_CARE_LTFU) && simContext->getTBInputs()->isIntegrated) {
-				setTBRTC();
-			}
-			/** Set Chronic OI RTC if Chronic OI module and Chronic OI LTFU are enabled and patient is currently LTFU from integrated HIV/Chronic OI clinic*/
-			if ((patient->getChronicOIState()->careState == SimContext::CHRONIC_OI_CARE_LTFU) && simContext->getChronicOIInputs()->isIntegrated) {
-				setChronicOIRTC();
-			}		
-			/** If RTC, set the month of next clinic visit to the current month */
-			scheduleRegularClinicVisit(true, patient->getGeneralState()->monthNum);
-
 			// Output tracing if enabled
 			if (patient->getGeneralState()->tracingEnabled) {
 				tracer->printTrace(1, "**%d PATIENT RETURNED TO CARE;\n", patient->getGeneralState()->monthNum);
 			}
+
+			/** Set TB RTC if TB module and TB LTFU are enabled and patient is currently TB LTFU from integrated HIV/TB clinic*/
+			if ((patient->getTBState()->careState == SimContext::TB_CARE_LTFU) && simContext->getTBInputs()->isIntegrated) {
+				setTBRTC();
+			}
+			// If HBV clinic is integrated with the HIV clinic they will return to HBV care as well
+			if(patient->getHBVState()->isHBVLTFU && simContext->getHBVInputs()->integratedHBVHIVClinic){
+				setHBVLTFUState(false);
+				if(patient->getGeneralState()->tracingEnabled){
+					tracer->printTrace(1, "**%d HBV RTC at the integrated HIV-HBV clinic;\n", patient->getGeneralState()->monthNum);
+				}
+			}
+			/** If RTC, set the month of next clinic visit to the current month */
+			scheduleRegularClinicVisit(true, patient->getGeneralState()->monthNum);
 
 			//Check to see if should resume intervention if active
 			if (patient->getGeneralState()->isOnAdherenceIntervention){
@@ -215,8 +273,7 @@ void BehaviorUpdater::performMonthlyUpdates() {
 					}
 				}
 			}
-		}
-
+		} // end if they rolled for RTC 
 		return;
 	} //end if patient is LTFU
 
@@ -264,8 +321,12 @@ void BehaviorUpdater::performMonthlyUpdates() {
 		logitLTFU+=patient->getGeneralState()->responseLogitPreARTBase;
 	} //end if patient is not on ART
 
-	if (patient->getGeneralState()->isOnAdherenceIntervention)
+	if (patient->getGeneralState()->isOnAdherenceIntervention){
 		logitLTFU += patient->getGeneralState()->responseLogitAdherenceInterventionIncrement;
+	}
+	if (patient->getGeneralState()->hasAgeBasedAdjustment){
+		logitLTFU += patient->getGeneralState()->responseLogitAgeBasedAherenceIncrement;
+	}
 
 	//calculate prob of LTFU from outcome function
 	double propRespondLTFU = pow(1 + exp(0 - logitLTFU), -1);
@@ -317,6 +378,10 @@ void BehaviorUpdater::performMonthlyUpdates() {
 	double randNum = CepacUtil::getRandomDouble(30030, patient);
 	if (randNum < probLTFU) {
 		setCurrLTFUState(SimContext::LTFU_STATE_LOST);
+		// Output tracing if enabled
+		if (patient->getGeneralState()->tracingEnabled) {
+			tracer->printTrace(1, "**%d PATIENT LOST TO FOLLOW UP;\n", patient->getGeneralState()->monthNum);
+		}
 
 		/** Check whether changes are needed to the patient's TB care state at an integrated HIV/TB clinic */
 		if (simContext->getTBInputs()->enableTB && simContext->getTBInputs()->useTBLTFU && simContext->getTBInputs()->isIntegrated){
@@ -352,35 +417,25 @@ void BehaviorUpdater::performMonthlyUpdates() {
 										nextProphIndex = i;
 										nextProphNum = simContext->getTBInputs()->prophOrder[i];
 										break;
-									}	
+									}
 								}
 							}
 						}
 						setNextTBProph(hasNext, nextProphIndex, nextProphNum);
-					}
+					}	
 				}
-			}
+			} // end if on TB proph
 			// if they were scheduled to start proph later this month or in a subsequent month then unschedule it
 			else if(patient->getTBState()->isScheduledForProph && !simContext->getTBInputs()->allowTBProphStartWhileHIVLTFU && (patient->getGeneralState()->monthNum <= patient->getTBState()->monthOfProphStart)){
 				unscheduleNextTBProph();
 			}	
-		}
-		/** Similar check for whether changes are needed to the patient's Chronic OI care state at an integrated HIV/Chronic OI clinic */
-		if (simContext->getChronicOIInputs()->enableChronicOI && simContext->getChronicOIInputs()->useChronicOILTFU && simContext->getChronicOIInputs()->isIntegrated){
-			if (patient->getChronicOIState()->careState == SimContext::CHRONIC_OI_CARE_IN_CARE){
-				setChronicOILTFU();
+		} // end of TB module is enabled and the clinics are integrated
+		// If HBV clinic is integrated with the HIV clinic they will go HBV LTFu as well
+		if(simContext->getHBVInputs()->useHBVLTFU && simContext->getHBVInputs()->integratedHBVHIVClinic && patient->getHBVState()->linkedToHBVCare && !patient->getHBVState()->isHBVLTFU){
+			setHBVLTFUState(true);
+			if(patient->getGeneralState()->tracingEnabled){
+				tracer->printTrace(1, "**%d HBV LTFU from the integrated HIV-HBV clinic;\n", patient->getGeneralState()->monthNum);
 			}
-			// if patient is not in Chronic OI care or in Chronic OI care but still on proph roll for proph stop
-			if(patient->getChronicOIState()->isOnProph){
-				double randNum = CepacUtil::getRandomDouble(30031, patient);
-				if(randNum < simContext->getChronicOIInputs()->probStopChronicOIProphAtHIVLTFU){
-					stopCurrChronicOIProph();
-				}	
-			}
-			// if they were scheduled to start Chronic OI proph later this month or in a subsequent month then unschedule it
-			else if(patient->getChronicOIState()->isScheduledForProph && !simContext->getChronicOIInputs()->allowChronicOIProphStartWhileHIVLTFU && (patient->getGeneralState()->monthNum <= patient->getChronicOIState()->monthOfProphStart)){
-				unscheduleNextChronicOIProph();
-			}		
 		}
 		/** If newly LTFU, stop the current ART and determine if previous ART regimen should be restarted at return
 			instead of proceeding to the next one (default) */
@@ -410,7 +465,7 @@ void BehaviorUpdater::performMonthlyUpdates() {
 			else {
 				setNextARTRegimen(true, patient->getARTState()->prevRegimenNum);
 			}
-
+			
 			// Output tracing if enabled
 			if (patient->getGeneralState()->tracingEnabled) {
 				tracer->printTrace(1, "**%d TAKEN OFF ART %d by %s;\n", patient->getGeneralState()->monthNum,
@@ -438,9 +493,5 @@ void BehaviorUpdater::performMonthlyUpdates() {
 		scheduleRegularClinicVisit(false);
 		scheduleEmergencyClinicVisit(SimContext::EMERGENCY_NONE);
 
-		// Output tracing if enabled
-		if (patient->getGeneralState()->tracingEnabled) {
-			tracer->printTrace(1, "**%d PATIENT LOST TO FOLLOW UP;\n", patient->getGeneralState()->monthNum);
-		}
 	}
 } /* end performMonthlyUpdates */

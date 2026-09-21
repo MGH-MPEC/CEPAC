@@ -26,10 +26,8 @@ private:
 	void performTBProphToxicityUpdates();
 	/* performTBTreatmentToxicityUpdates handles all toxicity updates for TB treatment */
 	void performTBTreatmentToxicityUpdates();
-	/* performChronicOIProphToxicityUpdates handles all toxicity updates for Chronic OI prophylaxis */
-	void performChronicOIProphToxicityUpdates();
-	/* performChronicOITreatmentToxicityUpdates handles all toxicity updates for Chronic OI treatment */
-	void performChronicOITreatmentToxicityUpdates();
+	/* performHBVTreatmentToxicityUpdates handles all toxicity updates for HBV treatment regimens */
+	void performHBVTreatmentToxicityUpdates();
 	/* evaluateARTToxDuration evaluates if the given ART toxicity duration criteria are still met */
 	bool evaluateARTToxDuration(const SimContext::ARTToxicityEffect &toxEffect, SimContext::ART_TOX_DUR duration);
 };

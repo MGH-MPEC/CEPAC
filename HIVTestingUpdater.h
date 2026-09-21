@@ -25,9 +25,20 @@ public:
 private:
 	/* initRegularScreening sets an unlinked patient's user-defined testing interval and acceptance probability for the run if tests are available */
 	void initRegularScreening(bool atInit = true);
-	/* performRegularScreeningUpdates determines if a screening occurs, if its accepted, if
-		they are detected, and updates the associated state and statistics */
+	/* checkForRegularScreeningStart increments startup costs in the first month of regular screening */
+	void checkForRegularScreeningStart();
+	/* performRegularScreeningUpdates determines if a routine screening occurs and if so, updates the associated state and statistics */
 	void performRegularScreeningUpdates();
+	/* performPrEPScreeningUpdates performs pre-PrEP screening when someone rolls for linkage or RTC*/
+	void performPrEPScreeningUpdates();
+	/* rollForPrEPScreening rolls for initial PrEP start if eiigible or PrEP RTC if LTFU */
+	bool rollForPrEPScreening();
+	/* performHIVResultReturnUpdates checks for new user-defined HIV test results and if detected, rolls for lab staging CD4 and linkage to HIV care */
+	void performHIVResultReturnUpdates(SimContext::HIV_SCREEN testType);
+	/* resolveIndeterminateResults */
+	void resolveIndeterminateResults(bool triggeredByPrEP, bool pausedPrEP);
+	/* performNewDetectionUpdates updates the detected HIV state and rolls for linkage or lab staging after detection via user-defined HIV tests */
+	void performNewDetectionUpdates();
 	/* performBackgroundScreeningUpdates handles whether patient is detected by background
 		screening and updates the associated state and statistics */
 	void performBackgroundScreeningUpdates();

@@ -19,13 +19,11 @@ public:
 private:
 	/* performTBTestingUpdates performs TB diagnostics tests on those who are eligible */
 	bool performTBTestingUpdates();
-	/* checkForLineCompletion checks whether the duration is exceeded for the current Empiric or Regular treatment line and if so, returns true and updates patient state accordingly. */
-	bool checkForLineCompletion(int treatNum, bool isSuccess);
-	/* performEmpiricTreatmentUpdates updates treatment plans for Empiric patients. */
-	void performEmpiricTreatmentUpdates();
+	/* checkForStoppingEmpiricTherapy stops empiric therapy if duration is exceeded */
+	void checkForStoppingEmpiricTherapy();
 	/* checkPendingDSTResults process the results of any pending DST tests */
 	void checkPendingDSTResults();
-	/* performTBTreatmentUpdates() handles treatment of TB for those in TB care who have formal (test-based) diagnoses */
+	/* performTBTreatmentUpdates() handles treatment of TB for those in TB care */
 	void performTBTreatmentUpdates();
 	/* performTBLTFUUpdates() handles LTFU if clinics are not integrated */
 	void performTBLTFUUpdates();

@@ -46,10 +46,23 @@ void ClinicVisitUpdater::performInitialUpdates() {
 	/** Set the initial proph state to not on any prophs and determine next available ones */
 	setInitialProphState();
 
-
 	/** Sets the patients baseline ART response propensity coefficient */
 	double baselineMean = simContext->getHeterogeneityInputs()->propRespondBaselineLogitMean;
 	double baselineStdDev = simContext->getHeterogeneityInputs()->propRespondBaselineLogitStdDev;
+	/** Switch to special joint PrEP-HIV care distribution for baseline PTR if they are PrEP-eligible */
+	if (simContext->getHIVTestInputs()->enableHIVTesting && simContext->getHIVTestInputs()->enablePrEP && 
+	(patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG || !patient->getMonitoringState()->isDetectedHIVPositive) && !patient->getGeneralState()->isPediatric){
+		int responseStrat = SimContext::PREP_HET_NUM_STRATA - 1;
+		for (int i = 0; i < SimContext::PREP_HET_NUM_STRATA - 1; i++){
+			if(patient->getPrEPState()->baselinePrEPAdherenceLogit < simContext->getHIVTestInputs()->prepResponseStrataBounds[i]){
+				responseStrat = i;
+				break;
+			}
+		}
+		baselineMean = simContext->getHIVTestInputs()->postPrepResponseBaselineLogitMean[responseStrat];
+		baselineStdDev = simContext->getHIVTestInputs()->postPrepResponseBaselineLogitStdDev[responseStrat];
+	}
+	
 	double baselineCoeff = CepacUtil::getRandomGaussian(baselineMean, baselineStdDev, 60030, patient);
 	setResponseBaseline(baselineCoeff);
 
@@ -474,12 +487,11 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				if (simContext->getARTInputs(nextLineAfterTox))
 					setNextARTRegimen(true, nextLineAfterTox);
 			}
-			
 		}
 		//Check to see if stopping is due to chronic tox and set the next line accordingly
 		if (stopType == SimContext::ART_STOP_CHRN_TOX){
             setNextARTRegimen(true, patient->getARTState()->chronicToxSwitchToLine);
-        }
+		}
 		/** Stop the ART regimen and set target HVL back to the setpoint */
 		stopCurrARTRegimen(stopType);
 		setTargetHVLStrata(patient->getDiseaseState()->setpointHVLStrata);
@@ -492,6 +504,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 		}
 
 		/** If no more lines are available, set the post-ART CD4/HVL testing interval */
+		// TODO LAART make sure efficacy remains if applicable
 		if (!patient->getARTState()->hasNextRegimenAvailable) {
 			int intervalCD4 = simContext->getTreatmentInputs()->CD4TestingIntervalPostART;
 			if (intervalCD4 != SimContext::NOT_APPL)
@@ -559,18 +572,14 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 	bool rtcStart = false;
 	bool stiRestart = false;
 	if (!patient->getARTState()->isOnART) {
-		// If they are currently not or ART or able to start ART safely due to treatment for Active Chronic OI there is nothing more to do so return
-		if(patient->getChronicOIState()->isOnTreatment && patient->getGeneralState()->monthNum < patient->getChronicOIState()->minMonthNumForSafeART){
-			return;
-		}
 		// If returning to care and was on ART when lost, ART should be restarted
 		if ((patient->getMonitoringState()->currLTFUState == SimContext::LTFU_STATE_RETURNED && patient->getMonitoringState()->monthOfLTFUStateChange == patient->getGeneralState()->monthNum)){
 			rtcStart = true;
 		}
 		// Check whether they should restart automatically due to RTC
 		if(rtcStart && !simContext->getLTFUInputs()->recheckARTStartPoliciesAtRTC && patient->getARTState()->hasNextRegimenAvailable &&
-		patient->getMonitoringState()->wasOnARTWhenLostToFollowUp) {
-			startNextART = true;
+			patient->getMonitoringState()->wasOnARTWhenLostToFollowUp) {
+				startNextART = true;
 		}
 		// If currently on STI interruption, evaluate STI restart criteria
 		else if (patient->getARTState()->currSTIState == SimContext::STI_STATE_INTERRUPT) {
@@ -596,6 +605,25 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 								const SimContext::TreatmentInputs::ARTStartPolicy &startART = simContext->getTreatmentInputs()->startART[i];
 								if(startART.maxMonthNum == SimContext::NOT_APPL ||
 								patient->getGeneralState()->monthNum <= startART.maxMonthNum){
+									// Check INSTI eigibility if required
+									if(patient->getARTState()->mayReceiveINSTI || !startART.mustBeEligibleForINSTI){
+										hasNext = true;
+										nextRegimen = i;
+										break;
+									}
+								}
+							}
+						}
+						setNextARTRegimen(hasNext, nextRegimen);
+					}
+					// Check INSTI eigibility if required
+					else if(!patient->getARTState()->mayReceiveINSTI && startART.mustBeEligibleForINSTI) {
+						bool hasNext = false;
+						int nextRegimen = SimContext::NOT_APPL;
+						for (int i = patient->getARTState()->nextRegimenNum + 1; i < SimContext::ART_NUM_LINES; i++) {
+							if (simContext->getARTInputs(i)) {
+								const SimContext::TreatmentInputs::ARTStartPolicy &startART = simContext->getTreatmentInputs()->startART[i];
+								if(!startART.mustBeEligibleForINSTI){
 									hasNext = true;
 									nextRegimen = i;
 									break;
@@ -728,6 +756,8 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 
 		if (patient->getGeneralState()->isOnAdherenceIntervention)
 			responseLogit += patient->getGeneralState()->responseLogitAdherenceInterventionIncrement;
+		if (patient->getGeneralState()->hasAgeBasedAdjustment)
+			responseLogit += patient->getGeneralState()->responseLogitAgeBasedAherenceIncrement;
 		setCurrARTResponse(responseLogit, isNewARTLine);
 
 		/** Determine and set the initial efficacy of the regimen
@@ -751,6 +781,12 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 			}
 		}
 		/**  Modify probability of suppression by resistance penalty */
+		/** PrEP resistance penalties are only applied on ART 1 */
+		if(patient->getPrEPState()->numMonthsPrEPFailure > 0 && currRegimen == 0){
+			double resistFactor = simContext->getHIVTestInputs()->prepResistancePenalty;
+			probSuppress *= pow(1 - resistFactor, patient->getPrEPState()->numMonthsPrEPFailure);
+		}
+		/** Resistance can also come from time on failed ART */
 		for (int i = 0; i <= currRegimen; i++) {
 			int numMonths = patient->getARTState()->numMonthsOnUnsuccessfulByRegimen[i];
 			double resistFactor = simContext->getTreatmentInputs()->ARTResistancePriorRegimen[currRegimen][i];
@@ -823,7 +859,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				if (!patient->getARTState()->indivCD4Envelope.isActive) {
 					setCD4EnvelopeRegimen(SimContext::ENVL_CD4_INDIV, currRegimen);
 					setCD4EnvelopeSlope(SimContext::ENVL_CD4_INDIV, cd4Slope);
-				}
+				}		
 			}
 			//Non-adolescent adult starting successful regimen
 			else if (pedsAgeCat == SimContext::PEDS_AGE_ADULT) {
@@ -834,6 +870,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				// if this is their first success on the regimen, update the patient state to indicate that they have been successful on it, then update the CD4 envelopes if enabled
 				if (!patient->getARTState()->hadSuccessOnRegimen)
 					setSuccessfulARTRegimen();
+
 				if (!patient->getARTState()->overallCD4Envelope.isActive) {
 					setCD4EnvelopeRegimen(SimContext::ENVL_CD4_OVERALL, currRegimen);
 					setCD4EnvelopeSlope(SimContext::ENVL_CD4_OVERALL, cd4Slope);
@@ -853,6 +890,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				// if this is their first success on the regimen, update the patient state to indicate that they have been successful on it, then update the CD4 envelopes if enabled
 				if (!patient->getARTState()->hadSuccessOnRegimen)
 					setSuccessfulARTRegimen();
+
 				if (!patient->getARTState()->overallCD4Envelope.isActive) {
 					setCD4EnvelopeRegimen(SimContext::ENVL_CD4_OVERALL, currRegimen);
 					setCD4EnvelopeSlope(SimContext::ENVL_CD4_OVERALL, cd4Slope);
@@ -873,6 +911,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				// if this is their first success on the regimen, update the patient state to indicate that they have been successful on it, then update the CD4 envelopes if enabled
 				if (!patient->getARTState()->hadSuccessOnRegimen)
 					setSuccessfulARTRegimen();
+
 				if (!patient->getARTState()->overallCD4PercentageEnvelope.isActive) {
 					setCD4EnvelopeRegimen(SimContext::ENVL_CD4_PERC_OVERALL, currRegimen);
 					setCD4EnvelopeSlope(SimContext::ENVL_CD4_PERC_OVERALL, cd4PercSlope);

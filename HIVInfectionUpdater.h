@@ -21,6 +21,8 @@ public:
 	void performHIVNewInfectionUpdates();
 
 private:
+	/* performPrEPUpdates checks for changes in PrEP care state for people who are eligible for PrEP (do not have detected HIV) or have a PrEP history */
+	void performPrEPUpdates();
 	/* performHIVNegativeUpdates determines if HIV negative patients become infected */
 	void performHIVNegativeUpdates();
 	/* performAcuteToChronicHIVUpdates handles the transition from acute to chronic HIV */

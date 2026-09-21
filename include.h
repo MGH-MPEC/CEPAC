@@ -17,7 +17,7 @@
 #include <limits.h>
 #include <float.h>
 #include <assert.h>
-#include <time.h>
+#include <sys/time.h>
 #include <iostream>
 #include <vector>
 #include <map>
@@ -53,8 +53,8 @@ class Patient;
 #include "CHRMsUpdater.h"
 #include "TBDiseaseUpdater.h"
 #include "TBClinicalUpdater.h"
-#include "ChronicOIUpdater.h"
-#include "ChronicOIClinicalUpdater.h"
+#include "HBVDiseaseUpdater.h"
+#include "HBVClinicalUpdater.h"
 #include "AcuteOIUpdater.h"
 #include "CD4HVLUpdater.h"
 #include "EndMonthUpdater.h"

@@ -33,7 +33,7 @@ void MortalityUpdater::performMonthlyUpdates() {
 		if (pedsAgeCat >= SimContext::PEDS_AGE_LATE) {
 			// Use the adult lifetables for probability of background mortality
 			probDeathBackgroundMort = natHist->monthlyBackgroundDeathProb[gender][ageYears];
-						}
+		}
 		else {
 			// Use the pediatrics lifetables for early childhood
 			if (simContext->getPedsInputs()->useExposedUninfectedDefs && patient->getDiseaseState()->useHEUMortality)
@@ -172,13 +172,13 @@ void MortalityUpdater::performMonthlyUpdates() {
 			}	
 			probDeathHIV = simContext->getPedsInputs()->probDeathHIVLate[oiHistToUse][currCD4];
 
-				// If on ART, adjust for heterogeneity based pediatric ART effect
-				if (patient->getARTState()->applyARTEffect) {
+			// If on ART, adjust for heterogeneity based pediatric ART effect
+			if (patient->getARTState()->applyARTEffect) {
 				double rateMult = simContext->getPedsInputs()->HIVDeathProbOnARTMultLate[oiHistToUse][currCD4];
-					// Adjust multiplier between full ART effect and no ART effect according
-					//	to the factor from the ART response type
-					rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
-					probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
+				// Adjust multiplier between full ART effect and no ART effect according
+				//	to the factor from the ART response type
+				rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}		
 
 			/** - Modify by maternal mortality rate multiplier */
@@ -324,14 +324,10 @@ void MortalityUpdater::performMonthlyUpdates() {
 
 	/** Perform death-related updates if death occurs */
 	if (deathOccurs) {
-		/* Set unfavorable outcome for TB or Chronic OI if death occurs during initial treatment*/
+		/* Set unfavorable outcome for TB if death occurs during initial treatment*/
 		if (simContext->getTBInputs()->enableTB){
 			if ((patient->getTBState()->isOnTreatment || patient->getTBState()->isOnEmpiricTreatment) && !patient->getTBState()->everHadNonInitialTreatmentOrEmpiric)
 				setTBUnfavorableOutcome(SimContext::TB_UNFAVORABLE_DEATH);
-		}
-		if (simContext->getChronicOIInputs()->enableChronicOI){
-			if (patient->getChronicOIState()->isOnTreatment && !patient->getChronicOIState()->everHadNonInitialTreatment)
-				setChronicOIUnfavorableOutcome(SimContext::CHRONIC_OI_UNFAVORABLE_DEATH);
 		}
 		/** Set cause of death */
 		setCauseOfDeath(mortalityRisks[causeOfDeathId].causeOfDeath);

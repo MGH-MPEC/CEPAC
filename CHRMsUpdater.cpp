@@ -211,7 +211,7 @@ void CHRMsUpdater::performMonthlyUpdates() {
 			accumulateQOLModifier(simContext->getCHRMsInputs()->QOLModMultipleCHRMs[numCHRMs-2]);
 		}
 	}
-		
+	
 	if(totalProbDeath>0){
 		double partialSumProbDeath=0.0;
 		double randNum=CepacUtil::getRandomDouble(150040, patient);
@@ -219,7 +219,7 @@ void CHRMsUpdater::performMonthlyUpdates() {
 			partialSumProbDeath+=probDeathArray[i]/totalProbDeath;
 			if (randNum<=partialSumProbDeath) {
 				SimContext::DTH_CAUSES causeDeath = (SimContext::DTH_CAUSES) (SimContext::DTH_CHRM_1 + i);
-				addMortalityRisk(causeDeath, maxProbDeath);
+				addMortalityRisk(causeDeath, maxProbDeath, simContext->getCHRMsInputs()->costDeathCHRMs[i]);
 				break;
 			}
 		}

@@ -31,12 +31,6 @@ public:
 		bool predefinedAgeAndGender;
 		/** True if this patient is traced in the output trace file*/
 		bool tracingEnabled;
-		/** The current discount factor*/
-		double discountFactor;
-		/**The discount factor when using multiple discount rates*/
-		double multDiscFactorCost[SimContext::NUM_DISCOUNT_RATES];
-		/**The discount factor when using multiple discount rates*/
-		double multDiscFactorBenefit[SimContext::NUM_DISCOUNT_RATES];
 		/** The current value to use for QOL adjustment*/
 		double QOLValue;
 		/** The current month number */
@@ -47,6 +41,8 @@ public:
 		int ageMonths;
 		/** The age index the patient belongs to for the HIV infection age bracketing */
 		int ageCategoryHIVInfection;
+		/** The age index the patient belongs to for the PrEP age bracketing */
+		int ageCategoryPrEP;
 		/** The age index the patient belongs to for Heterogeneity age bracketing */
 		int ageCategoryHeterogeneity;
 		/** The age index the patient belongs to for adult (non-Pediatric) costs */
@@ -99,6 +95,12 @@ public:
 		int monthStartAdherenceIntervention;
 		/** month to end adherence intervention */
 		int monthToEndAdherenceIntervention;
+		bool hasAgeBasedAdjustment;
+		int currAdjustmentPeriod;
+		int nextAdjustmentPeriod;
+		
+		/** The adjustment to logit coefficient for adherence if patient has an age-based adjustment. This will be added to baseline*/
+		double responseLogitAgeBasedAherenceIncrement;
 	}; /* end GeneralState */
 
 	/** PedsState class holds information about the patients pediatric characteristics*/
@@ -274,8 +276,6 @@ public:
 		double costsCD4Testing;
 		/** The current discounted HVL Test costs accrued for this patient*/
 		double costsHVLTesting;
-		/** The current discounted PrEP costs accrued for this patient*/
-		double costsPrEP;
 		/** The current discounted HIV Test costs accrued for this patient*/
 		double costsHIVTesting;
 		/** True if the patient has been detected HIV positive*/
@@ -299,6 +299,25 @@ public:
 		int monthOfScheduledHIVTest;
 		/** The patient's HIV test acceptance probability*/
 		double acceptanceProbHIVTest;
+		
+		/** Pending user-defined HIV test results waiting to be returned */
+		SimContext::HIVTestState prepScreeningTest;
+		SimContext::HIVTestState routineTest;
+		/** Indeterminate user-defined HIV tests which are being resolved */
+		SimContext::HIVFollowUpState prepScreeningFollowUp;
+		SimContext::HIVFollowUpState routineTestFollowUp;
+		/** True if they are HIV+ and have had a test result from each user-defined HIV test */
+		bool hadTestResultSinceInf[SimContext::HIV_NUM_TESTS];
+		/** Minimum month in which the patient's HIV will be detectable by each user-defined test (due to events such as seroconversion) */
+		double monthOfDetectability[SimContext::HIV_NUM_TESTS];
+		/** True if the patient has ever had a SimContext:: TEST_INDET result from a user-defined HIV test */
+		bool everHadIndeterminateResult;
+		/** True if the patient's most recent HIV test result was a false positive one */
+		bool hasMostRecentFalsePosTest;
+		/** The month in which the patient got a false positive test result (SimContext::NOT_APPL if never) */
+		int monthOfFalsePositiveResult;
+		/** A bool for whether they ever had a false positive result which was subsequently overturned via negative test or HIV detection */
+		bool everResetFalsePosResult;
 		/** True if patient is able to get CD4 tests */
 		bool CD4TestingAvailable;
 		/** True if the patient has an observed CD4 count (absolute CD4 metric)*/
@@ -371,17 +390,72 @@ public:
 		int monthOfLTFUStateChange;
 		/** True if the patient was on ART when lost to follow up (only valid if hadPrevLTFU is true)*/
 		bool wasOnARTWhenLostToFollowUp;
-		/** True if patient is on PrEP*/
-		bool hasPrEP;
-		/** True if patient has ever had PrEP */
-		bool everPrEP;
-		/** True if the patient has dropped out of PrEP */
-		bool isPrEPDropout;
-		/** True if the patient stopped PrEP due to reaching the maximum age */
-		bool prepStoppedMaxAge;
-		/** Month Number in which the patient reaches the PrEP dropout threshold */
-		int PrEPDropoutThresholdMonth;
 	}; /* end MonitoringState */
+
+	/** PrEPState contains information about the patient's PrEP state and adherence */
+	class PrEPState {
+	public:
+		/** The patient's PrEP care state */
+		SimContext::PREP_CARE careState;
+		/** If the patient is HIV+, the PrEP care state the patient was in when they were infected with HIV */
+		SimContext::PREP_EXT_CARE extCareStateWhenInfected;
+		/** True if the patient was within a PrEP dose duration when they got HIV */
+		bool onPrEPWhenInfected;
+		/** True if they were ever on PrEP after getting HIV off PrEP (i.e., screening did not catch it)*/
+		bool everPrEPAfterInfectedOffPrEP;
+		/** Whether they have ever been lost to follow up for PrEP */
+		bool everPrEPLTFU;
+		/** Baseline PrEP adherence logit value */
+		double baselinePrEPAdherenceLogit;
+		/** PrEP adherence logit value before time-dependent adjustments (e.g. age, adherence intervention, etc)*/
+		double currPrEPAdherenceLogitPreIncr;
+		/** Current risk-adjusted adherence logit value */
+		double currPrEPAdherenceLogit;
+		/** Current response factors for PrEP outcomes which are tied to adherence/heterogeneity */
+		double responseFactorPrEP[SimContext::PREP_NUM_OUTCOMES];
+		/** Month in which to update the age-based adherence adjustment for PrEP */
+		int monthToUpdatePrEPAdherence;
+		/** Number of months spent with PrEP efficacy while HIV+ (for resistance penalties) */
+		int numMonthsPrEPFailure;
+		/** Month Number in which the patient last started PrEP (initialised at linkage) */
+		int monthOfPrEPStart;
+		/** Month Number in which the patient last stopped PrEP (initialised at first stop) */
+		int monthOfPrEPStop;
+		/** Logit value of PrEP HIV efficacy during decay period */
+		double prepEffDecayLogit;
+		/** Monthly decrease in PrEP HIV efficacy logit during decay period */
+		double prepEffDecayDecrement;
+		/** A Bool for whether the patient is on PrEP or within duration of last dose */
+		bool hasEffectivePrEP;
+		/** If hasEffectivePrEP is true, month PrEP efficacy started (may differ from monthOfPrEPStart if they went LTFU only for between-dose visits/screening)*/
+		int monthOfPrEPEffStart;
+		/** Month the last PrEP dose wears off (valid if they just stopped LA-PrEP) */
+		int monthOfPrEPEffStop;
+		/** True if the patient has been cleared to start/restart PrEP */
+		bool shouldStartPrEP;
+		/** True if the patient has paused PrEP or has a delay to starting/restarting it while undergoing screening */
+		bool prepPaused;
+		/** The month of the next scheduled PrEP dose */
+		int monthOfNextPrEPDose;
+		/** True if the patient currently has a major PrEP toxicity */
+		bool hasMajorPrEPTox;
+		/** True if the patient currently has a minor PrEP toxicity */
+		bool hasMinorPrEPTox;
+		/** True if patient has ever had Major PrEP toxicity */
+		bool everMajPrEPTox;
+		/** True if patient has ever had Minor PrEP toxicity */
+		bool everMinPrEPTox;
+		/** Duration of minor toxicity */
+		int minPrEPToxDuration;
+		/** Duration of major toxicity */
+		int majPrEPToxDuration;
+		/** Month of Minor PrEP Tox Start */
+		int monthOfMinPrEPToxStart;
+		/** Month of Major PrEP Tox Start */
+		int monthOfMajPrEPToxStart;
+		/** The current discounted PrEP costs accrued for this patient*/
+		double costsPrEP;
+	}; /* end PrEPState */
 
 	/** ProphState holds information about the current and previous prophylaxis taken,
 		and state pertinent to future prophylaxis policy */
@@ -441,6 +515,8 @@ public:
 		int monthOfCurrRegimenStart;
 		/** An integer representing the month the patient first started taking ART */
 		int monthFirstStartART;
+		/** True if they have reached CD4 HI or VHI on this regimen (for output logging) */
+		bool loggedHighCD4OnRegimen;
 		/** An integer representing the ART line the patient was most recently on, not including a current ART regimen*/
 		int prevRegimenNum;
 		/** The month the patient most recently stopped an ART regimen*/
@@ -555,6 +631,8 @@ public:
 		const SimContext::ARTToxicityEffect *severeToxicityEffect;
 		/** True if the patient has ever had a toxicity*/
 		bool hadPrevToxicity;
+		/** True if the patient may be on an INSTI ART regimen */
+		bool mayReceiveINSTI;
 		/** The patient's current STI (standard treatment interruption) state*/
 		SimContext::STI_STATE currSTIState;
 		/** The month of the most recent STI state change*/
@@ -600,7 +678,7 @@ public:
 		bool hasTrueHistoryTB;
 		/** True if the patient enters the model in either the Previously Treated or Treatment Default TB state */
 		bool observedHistActiveTBAtEntry;
-		
+
 		/** An array storing current results of all TB tests in the current test chain*/
 		SimContext::TB_DIAG_STATUS testResults[SimContext::TB_DIAG_TEST_ORDER_NUM];
 		/** The index of the current TB test in the testing chain - not the number of the test itself */
@@ -654,8 +732,6 @@ public:
 		/** True if the patient has a major toxicity from TB prophylaxis*/
 		bool hasMajorProphToxicity;
 
-		/** True if the patient is in TB care and was diagnosed with TB using a test; reset to false upon being unlinked */
-		int hasTBPosDiagnosis;
 		/** The most recent month number in which the patient received a TB positive diagnosis */
 		int monthOfTBPosDiagnosis;
 		/** True if the patient is on TB treatment*/
@@ -668,14 +744,8 @@ public:
 		bool everOnTreatmentOrEmpiricStartChain;
 		/** True if patient has ever started non-initial treatment or empiric */
 		bool everHadNonInitialTreatmentOrEmpiric;
-		/** True if the patient has had major toxicity on their most recent treatment line */
-		bool hasMajorTBTreatTox;
-		/** True if the patient has not had major toxicity on any of the three Empiric lines */
-		bool mayReceiveEmpiric;
-		/** For non-Empiric treatment, false if they have a major toxicity history on this line and its next line after toxicity is not -1*/
-		bool isTreatmentEligible[SimContext::TB_NUM_TREATMENTS];
 		/** True if the patient is scheduled for TB treatment*/
-		bool hasNextTreatmentAvailable;
+		bool isScheduledForTreatment;
 		/** True if the scheduled treatment result is predetermined */
 		bool setResultForScheduledTreatment;
 		/** True if the scheduled treatment is guaranteed to succeed (only valid if setResultForScheduledTreatment is true)*/
@@ -705,6 +775,10 @@ public:
 
 		/** True if the patient is on Empiric TB treatment */
 		bool isOnEmpiricTreatment;
+		int currEmpiricTreatmentNum;
+		int monthOfEmpiricTreatmentStart;
+		int previousEmpiricTreatmentDuration;
+		bool empiricTreatmentSuccess;
 		/** True if patient had major tox while on empiric or non-empiric TB treatment */
 		bool hadTreatmentMajorTox;
 
@@ -716,157 +790,88 @@ public:
 		bool willTreatmentDefault;
 		/** True if the patient will increase resistance upon default */
 		bool willIncreaseResistanceUponDefault;
-		/** True if the patient stopped TB treatment early while in an Active TB state */
-		bool hasIncompleteTreatment;
-		/** The line of treatment that was stopped by LTFU */
-		// TODO should I get rid of this? Seems like it could use mostRecentTreatNum now that they cannot go LTFU off treatment
-		int treatmentLineBeforeLTFU;
-	}; /* end TBState */
-
-	/** ChronicOIState holds information about the current chronic OI disease and treatment, and
-		information pertinent to future chronic OI treatment policy */
-	class ChronicOIState {
-	public:
-		/** The patient's current true chronic OI disease state*/
-		SimContext::CHRONIC_OI_STATE currTrueChronicOIState;
-		/** The most recent type of Chronic OI diagnostic result the patient has had, if any */
-		SimContext::CHRONIC_OI_DIAG_STATE mostRecentDiagnosticResult;
-		/** True if the patient has ever had a positive diagnosis */
-		bool everHadPosDiag;
-		/** The level of cure (via drugs and/or self cure) the patient has experienced in their current chronic OI disease state */
-		SimContext::CHRONIC_OI_CURE levelOfCure;
-		/** Bool indicating whether the patient has resistance to Chronic OI prophylaxis */
-		bool hasProphResistance;
-		/** Bool indicating whether the patient has resistance to Chronic OI treatment */
-		bool hasTreatmentResistance;
-		//** whether the patient has an unfavorable outcome
-		bool hasUnfavorableOutcome[SimContext::CHRONIC_OI_NUM_UNFAVORABLE];
-
-		/** The current status of the patient in the chronic OI care system*/
-		SimContext::CHRONIC_OI_CARE careState;
-		/** Tracking symptoms (signs of illness observed by patient and/or clinician; not necessarily their true health states) */
-		bool currChronicOISymptoms;
-		/** For people who have symptoms lasting more than one month, the month number in which those symptoms first appeared (only valid if currChronicOISymptoms is true) */
-		int monthOfSymptomStart;
-		
-		/** An int representing the last month number in which the patient initiated Chronic OI testing */
-		int monthOfLastDiagnosticInit;
-
-		/** An integer representing the last time the true chronic OI state changed*/
-		int monthOfChronicOIStateChange;
-		/** An integer for the month the patient transitioned out of the Active Chronic OI state, if this has happened since model entry (-1 otherwise) */
-		int monthOfActiveCure;
-		/** An integer representing the month the patient was infected with the chronic OI*/
-		int monthOfChronicOIInfection;
-		/** True if the patient has a true history of any kind of chronic OI, including before model start */
-		bool hasTrueHistoryChronicOI;
-		/** True if the patient has an observed history of either latent or active Chronic OI diagnosis and treatment (i.e., has been in one of the Prev Treated or Treat Default states) */
-		bool hasObservedHistChronicOI;
-		/** True if the patient enters the model with an observed history of chronic OI diagnosis and treatment (i.e., in one of the Prev Treated or Treat Default states) */
-		bool observedHistChronicOIAtEntry;
-		
-		/** An array storing current results of all chronic OI tests in the current test chain*/
-		SimContext::CHRONIC_OI_TEST_RESULT testResults[SimContext::CHRONIC_OI_DIAG_TEST_ORDER_NUM];
-		/** True if there are any tests available in the run */
-		bool chronicOITestAvailable; 
-		/** The index of the current test in the testing chain - i.e., whether it is the first or second test */
-		int currTestIndex;
-		/** Pending results for curr chronic OI test */
-		bool hasPendingResult;
-		bool willPickupResult;
-		SimContext::CHRONIC_OI_TEST_RESULT currPendingResult;
-		int monthOfResultPickup;
-		bool resetTestsOnPickup;
-		int currPendingResultTestNum;
-
-		/** True if the patient is eligible to receive chronic OI proph */
-		bool isEligibleForProph;
-		/** True if the patient has rolled for eligibility to chronic OI proph */
-		bool hasRolledForProphEligibility;
-		/** True if the patient is on chronic OI prophylaxis*/
-		bool isOnProph;
-		/** True if the patient has had chronic OI proph*/
-		bool hadProph;
-		/** True if the patient is scheduled for chronic OI prophylaxis*/
-		bool isScheduledForProph;
-		/** The current chronic OI prophylaxis the patient is on (only valid if isOnProph is true)*/
-		int currProphNum;
-		/** The index of the current chronic OI prophylaxis the patient is on */
-		int currProphIndex;
-		/** An integer representing the month the patient started chronic OI prophylaxis*/
-		int monthOfProphStart;
-		/** True if patient has ever stopped a line of proph */
-		bool hasCompletedProph;
-		int mostRecentProphNum;
-		/** An integer representing the month the patient stoped chronic OI prophylaxis */
-		int monthOfProphStop;
-		/** An integer representing the next chronic OI prophylaxis the patient would go on (only valid if hasNextProphAvailable is true)*/
-		int nextProphIndex;
-		int nextProphNum;
-		/** True if the patient has a next chronic OI prophylaxis available*/
-		bool hasNextProphAvailable;
-		/** True if the patient has a major toxicity from chronic OI prophylaxis*/
-		bool hasMajorProphToxicity;
-
-		/** Minimum month number for ART intiation/reinitiation after starting Chronic OI treatment */
-		int minMonthNumForSafeART;
-		/** True if the patient is on chronic OI treatment*/
-		bool isOnTreatment;
-		/** True if patient has ever received Chronic OI treatment - includes before model entry if initially in the Prev Treated or Treat Default States */
-		bool everOnTreatment;
-		/** True if patient has ever started non-initial treatment */
-		bool everHadNonInitialTreatment;
-		/** True if the patient is scheduled for chronic OI treatment*/
-		bool isScheduledForTreatment;
-		/** The patient's current chronic OI treatment num (only valid if isOnTreatment is true)*/
-		int currTreatmentNum;
-		/** The next chronic OI treatment num available to the patient*/
-		int nextTreatmentNum;
-		/** The number of times this line has been repeated */
-		int numRepeatCurrTreatment;
-		/** True if the next treatment is a repeat of the curr line */
-		bool nextTreatmentIsRepeat;
-		/** An integer representing the month the patient started chronic OI treatment*/
-		int monthOfTreatmentStart;
-		/** An integer representing the month patient most recently finished chronic OI Treatment */
-		int monthOfTreatmentStop;
-		/** An integer representing the month the first time the patient finished a chronic OI treatment line */
-		int monthOfInitialTreatmentStop;
-		/** An integer representing the time the patient has already been on the chronic OI treatment */
-		int previousTreatmentDuration;
-		/** True if the treatment is destined to succeed (only valid if isOnTreatment is true)*/
-		bool treatmentSuccess;
-		/** True if patient has stopped a treatment since model start - does not include treatment before model entry for those initially in Prev Treated or Treat Default states */
-		bool hasStoppedTreatment;
-		/** The most recent line of treatment the patient has been on */
-		int mostRecentTreatNum;
-
-		/** True if patient had major tox while on chronic OI treatment */
-		bool hasMajorTreatmentTox;
-
-		/**The month the patient was LTFU*/
-		int monthOfLTFU;
-		/** True if the patient will default if they remain LTFU, if they don't default they remain in active state */
-		bool willTreatmentDefault;
-		/** The month that the patient will no longer use Chronic OI treatment mortality multipliers if they remain ltfu after stopping treatment*/
-		int monthOfMortMultStop;
-		/** True if the patient will increase resistance upon default */
-		bool willHaveResistanceUponDefault;
 		/** The line of treatment that was stopped by LTFu */
 		bool hasIncompleteTreatment;
 		int incompleteTreatmentLine;
-	}; /* end ChronicOIState */
+	}; /* end TBState */
 
+	/** HBVState holds information about the current Hepatitis B state */
+	class HBVState{
+	public:
+		/** The patient's current true HBV disease state*/
+		SimContext::HBV_STATE currTrueHBVState;
+		/** An integer representing the last time the true HBV state changed*/
+		int monthOfHBVStateChange;
+		/** True if the patient is not in the Uninfected or HBsAg positive state */
+		bool isHBsAgPos;
+		/** If HBV positive, the patient's current true HBV_POS state */
+		SimContext::HBV_POS currHBVPosState;
+		/** True if the patient has ever tested positive for HBV */
+		bool hasObservedHBV;
+		/** The patient's current observed HBV state (whether directly observed via a test or inferred based on less specific tests or lack of testing) */
+		SimContext::HBV_STATE currObservedHBVState;
+		/** True if the patient is eligible for interval-baed HBV testing, stratified by whether they are in HBV care */
+		bool isIntvlHBVTestEligible[2];
+		/** The month number in which the patient last initiated HBV testing (SimContext::NOT_APPL for those who have never initiated it)*/
+		int monthOfLastHBVDiagnosticInit;
+		/** True if the patient has a result pending from an HBV state test */
+		bool hasPendingHBVTestResult;
+		/** The pending observed HBV state from the patient's most recent HBV test */
+		SimContext::HBV_STATE stateTestResult;
+		/** The month number in which the most recent pending HBV test result is scheduled to be returned */
+		int monthOfHBVTestResultReturn;
+		/** True if the patient is in HBV care */
+		bool linkedToHBVCare;
+		/** True if the patient has ever been in HBV care */
+		bool everLinkedToHBVCare;
+		/** True if the patient has ever been unlinked from HBV care */
+		bool everUnlinkedFromHBVCare;
+		/** True if the patient has ever returned to HBV care after HBV LTFU */
+		bool everHBVRTC;
+		/** True if the patient is currently having a Hepatitis Flare */
+		bool hasHepatitisFlare;
+		/** Duration of current Hepatitis Flare */
+		int currFlareDuration;
+		/** True if the patient has ever a Hepatitis Flare */
+		bool everHadHepFlare;
+		/** Month of most recent Hepatitis Flare start */
+		int monthOfHepFlareStart;
+		/** Month when most recent Hepatitis Flare ended */
+		int monthOfLastFlareEnd;
+		/** True if the patient has been observed to have a current Hepatitis Flare (whether or not this is true) */
+		bool hasObservedHepatitisFlare;
+		/** True if the patient is on a drug that can treat HBV */
+		bool isOnTreatment;
+		/** True if the patient is LTFU from an HBV treatment regimen */
+		bool isHBVLTFU;
+		/** If they are HBV LTFU, the month in which they were lost from the HBV treatment regimen */
+		int monthOfHBVLTFU;
+		/** True if the patient has recently stopped a treatment they had been on for long enough to trigger a different Hep Flare risk upon stopping */
+		bool hasInterruptedTreatment;
+		/** Month the patient most recently started a drug that treats HBV */
+		int monthOfTreatmentStart;
+		/** Month the patient will enter Stage 2 on the current HBV treatment */
+		int monthOfTreatStage2Start;
+		/** Type of drug being used as treatment */
+		SimContext::HBV_TREAT_TYPE currTreatmentType;
+		/** Month of most recent treatment stop */
+		int monthOfTreatmentStop;
+		/** True if the patient has ever had a major toxicity on an HBV treatment regimen */
+		bool everMajorHBVTreatTox[SimContext::HBV_REGIMENS_NUM];
+		/** A linked list of the active HBV regimen toxicity effects - a list is used instead of a vector so that we can remove items while iterating through the list without having to restart the iteration */
+		list<SimContext::HBVRegimenToxEffect> hbvRegimenToxEffects;
 
+	}; /* end HBVState */
 	/* Accessor functions return const pointers to the Patient state subclass objects */
 	const GeneralState *getGeneralState();
 	const PedsState *getPedsState();
 	const DiseaseState *getDiseaseState();
 	const MonitoringState *getMonitoringState();
+	const PrEPState *getPrEPState();
 	const ProphState *getProphState();
 	const ARTState *getARTState();
 	const TBState *getTBState();
-	const ChronicOIState *getChronicOIState();
+	const HBVState *getHBVState();
 
 	/* Accessor functions return pointers to the CD4/HVL test state updaters */
 	CD4TestUpdater *getCD4TestUpdater();
@@ -901,13 +906,15 @@ private:
 	/** Patient state subclass object */
 	MonitoringState monitoringState;
 	/** Patient state subclass object */
+	PrEPState prepState;
+	/** Patient state subclass object */
 	ProphState prophState;
 	/** Patient state subclass object */
 	ARTState artState;
 	/** Patient state subclass object */
 	TBState tbState;
 	/** Patient state subclass object */
-	ChronicOIState chronicOIState;
+	HBVState hbvState;
 	/** State updater object */
 	BeginMonthUpdater beginMonthUpdater;
 	/** State updater object */
@@ -919,7 +926,7 @@ private:
 	/** State updater object */
 	TBDiseaseUpdater tbDiseaseUpdater;
 	/** State updater object */
-	ChronicOIUpdater chronicOIUpdater;
+	HBVDiseaseUpdater hbvDiseaseUpdater;
 	/** State updater object */
 	AcuteOIUpdater acuteOIUpdater;
 	/** State updater object */
@@ -941,7 +948,7 @@ private:
 	/** State updater object */
 	TBClinicalUpdater tbClinicalUpdater;
 	/** State updater object */
-	ChronicOIClinicalUpdater chronicOIClinicalUpdater;
+	HBVClinicalUpdater hbvClinicalUpdater;
 	/** State updater object */
 	EndMonthUpdater endMonthUpdater;
 };
@@ -966,6 +973,11 @@ inline const Patient::MonitoringState *Patient::getMonitoringState() {
 	return &monitoringState;
 }
 
+/** getPrEPState returns a const pointer to the PrEPState object */
+inline const Patient::PrEPState *Patient::getPrEPState() {
+	return &prepState;
+}
+
 /** getProphState returns a const pointer to the ProphState object */
 inline const Patient::ProphState *Patient::getProphState() {
 	return &prophState;
@@ -981,9 +993,9 @@ inline const Patient::TBState *Patient::getTBState() {
 	return &tbState;
 }
 
-/** getChronicOIState returns a const pointer to the ChronicOIState object */
-inline const Patient::ChronicOIState *Patient::getChronicOIState() {
-	return &chronicOIState;
+/** getHBVState returns a const pointer to the HBVState object */
+inline const Patient::HBVState *Patient::getHBVState() {
+	return &hbvState;
 }
 
 /** getCD4TestUpdater returns a pointer to the CD4 test state updater */
@@ -1012,7 +1024,7 @@ inline void Patient::setSimContext(SimContext *newSimContext){
 	chrmsUpdater.setSimContext(newSimContext);
 	drugToxicityUpdater.setSimContext(newSimContext);
 	tbDiseaseUpdater.setSimContext(newSimContext);
-	chronicOIUpdater.setSimContext(newSimContext);
+	hbvDiseaseUpdater.setSimContext(newSimContext);
 	acuteOIUpdater.setSimContext(newSimContext);
 	mortalityUpdater.setSimContext(newSimContext);
 	cd4HVLUpdater.setSimContext(newSimContext);
@@ -1023,7 +1035,7 @@ inline void Patient::setSimContext(SimContext *newSimContext){
 	hvlTestUpdater.setSimContext(newSimContext);
 	clinicVisitUpdater.setSimContext(newSimContext);
 	tbClinicalUpdater.setSimContext(newSimContext);
-	chronicOIClinicalUpdater.setSimContext(newSimContext);
+	hbvClinicalUpdater.setSimContext(newSimContext);
 	endMonthUpdater.setSimContext(newSimContext);
 }
 

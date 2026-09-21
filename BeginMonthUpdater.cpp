@@ -169,7 +169,14 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 				}
 				tracer->printTrace(1, "  HIV state: HIVneg, HIV risk level: %s\n", patient->getMonitoringState()->isHighRiskForHIV?"High":"Low");
 
-				tracer->printTrace(1, "  On PrEP: %s\n", patient->getMonitoringState()->hasPrEP?"Yes":"No");
+				//Only people who start the run HIV-negative can be on PrEP at model entry but people with undetected HIV can start PrEP after entry
+
+				if (patient->getPrEPState()->careState < SimContext::PREP_CARE_LTFU){
+					tracer->printTrace(1, "  On PrEP: yes, with adherence logit %lf\n", patient->getPrEPState()->currPrEPAdherenceLogit);
+				}
+				else{
+					tracer->printTrace(1, "  On PrEP: no\n");
+				}
 			} //end if tracing is enabled
 		} //end if patient is HIV-negative
 		else {
@@ -222,12 +229,12 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 		if(patient->getGeneralState()->tracingEnabled){
 			for (int i = 0; i < SimContext::CHRM_NUM; i++) {
 				if (patient->getDiseaseState()->hasTrueCHRMs[i]) {
-            	    int stage = SimContext::NOT_APPL;
+                    int stage = SimContext::NOT_APPL;
                     for (int j = SimContext::CHRM_TIME_PER_NUM - 1; j >= 0; j--) {
-                	    if (patient->getGeneralState()->monthNum >= patient->getDiseaseState()->monthOfCHRMsStageStart[i][j]) {
-                    	    stage = j+1;
-                        	break;
-                     	}
+                        if (patient->getGeneralState()->monthNum >= patient->getDiseaseState()->monthOfCHRMsStageStart[i][j]) {
+                            stage = j+1;
+                            break;
+                        }
                     }
 					tracer->printTrace(1, "  init prevalent CHRMs: %s (%d m old, stage %d)\n", SimContext::CHRM_STRS[i], patient->getGeneralState()->monthNum - patient->getDiseaseState()->monthOfCHRMsStageStart[i][0], stage);
 				}
@@ -236,42 +243,32 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 				if (patient->getGeneralState()->hasRiskFactor[i]) {
 					tracer->printTrace(1, "  init prevalent Risk Factors: %s\n", SimContext::RISK_FACT_STRS[i]);
 				}
-			}
+			}	
 
 			if (simContext->getTBInputs()->enableTB){
 				tracer->printTrace(1, "  TB Init State: %s;\n",
 					SimContext::TB_STATE_STRS[patient->getTBState()->currTrueTBDiseaseState]);
-
+				
 				if (patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_UNINFECTED){
 					tracer->printTrace(1, "  TB Init Strain: %s;\n",
 						SimContext::TB_STRAIN_STRS[patient->getTBState()->currTrueTBResistanceStrain]);
-
+					
 					tracer->printTrace(1, "  TB Init Trackers: Sputum:%s, Immune Reactive:%s, TB Symptoms:%s;\n",
 						patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SPUTUM_HI]?"Yes":"No",
 						patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_IMMUNE_REACTIVE]?"Yes":"No",
 						patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SYMPTOMS]?"Yes":"No");
-
+					
 					if(patient->getTBState()->observedHistActiveTBAtEntry){
 						tracer->printTrace(1, "  TB Treatment %d stopped %d m ago;\n", 
 							patient->getTBState()->mostRecentTreatNum, (-1 * patient->getTBState()->monthOfInitialTreatmentStop));
 					}	
 				}
 			}
-			if (simContext->getChronicOIInputs()->enableChronicOI){
-				tracer->printTrace(1, "  Chronic OI Init State: %s Symptoms: %s;\n", 
-					SimContext::CHRONIC_OI_STATE_STRS[patient->getChronicOIState()->currTrueChronicOIState], patient->getChronicOIState()->currChronicOISymptoms?"Yes":"No");
-
-				if (patient->getChronicOIState()->currTrueChronicOIState != SimContext::CHRONIC_OI_STATE_UNINFECTED){
-					if(patient->getChronicOIState()->observedHistChronicOIAtEntry){
-						tracer->printTrace(1, "  Treatment %d stopped %d m ago;\n", patient->getChronicOIState()->mostRecentTreatNum, (-1 * patient->getChronicOIState()->monthOfInitialTreatmentStop));
-					}
-					tracer->printTrace(1, "  Init Resistance to Chronic OI Proph: %s, Treatment: %s;\n",
-						patient->getChronicOIState()->hasProphResistance? "Yes":"No", patient->getChronicOIState()->hasTreatmentResistance? "Yes":"No");
-				}	
+			if (simContext->getHBVInputs()->enableHBV){
+				tracer->printTrace(1, "  HBV init state: %s, Has treatment: %s;\n", SimContext::HBV_STATE_STRS[patient->getHBVState()->currTrueHBVState], patient->getHBVState()->isOnTreatment? "yes":"no");
 			}		
 		} //end if tracing is enabled
 	} //end if this is the initial month 
-
 
 	/** set patient costs subgroups */
 	setCostSubgroups();
