@@ -211,9 +211,15 @@ public:
 		EMERGENCY_PROPH, // emergency clinic visit related to OI prophylaxis
 		EMERGENCY_NONE // non-emergency ("regular") clinic visit
 	};
-	/** Strings corresponding to the emergencies in SimContext::EMERGENCY_TYPE (for clinic visit traces and outputs; non-emergencies are included as "routine" visits) */
+	/** Strings corresponding to the emergencies in SimContext::EMERGENCY_TYPE (for trace output; non-emergencies not currently included) */
 	static const char* EMERGENCY_TYPE_STRS[];
 
+	/* LTFU constants */
+	/** The size of SimContext::LTFU_COEFF */
+	static const int LTFU_NUM_COEFF = 7;
+	/** An enum of the LTFU regression coefficients */
+	enum LTFU_COEFF {LTFU_BACKGROUND, LTFU_AGE, LTFU_GENDER, LTFU_HISTORY,
+		LTFU_T1, LTFU_T1_T2, LTFU_T2};
 	/** The size of SimContext::RTC_COEFF */
 	static const int RTC_NUM_COEFF = 5;
 	/** An enum of the return-to-care regression coefficients */
@@ -238,9 +244,10 @@ public:
 	static const int RESP_AGE_CAT_NUM = 7;
 	/** An enum of the possible distributions for ART specific heterogeneity regression coefficients */
 	enum HET_ART_LOGIT_DISTRIBUTION{HET_ART_LOGIT_DISTRIBUTION_NORMAL, HET_ART_LOGIT_DISTRIBUTION_TRUNC_NORMAL, HET_ART_LOGIT_DISTRIBUTION_SQROOT};
-	/** The number of Intervention periods */
+	/** The number of Heterogeneity intervention periods */
 	static const int HET_INTV_NUM_PERIODS = 5;
-
+	/** The number of RTC intervention time periods */
+	static const int RTC_INTV_NUM_PERIODS = 4;
 	/* ART and Prophylaxis constants */
 	/** The number of ART lines */
 	static const int ART_NUM_LINES = 10;
@@ -406,6 +413,7 @@ public:
 	static const char *TB_DIAG_STATUS_STRS[];
 	/** Size of SimContext::TB_CARE */
 	static const int TB_CARE_NUM = 3;
+	//static const char *TB_CARE_STRS[];
 	/** An enum of the different states of TB care */
 	enum TB_CARE {TB_CARE_UNLINKED, TB_CARE_IN_CARE, TB_CARE_LTFU};
 	/** unfavorable outcomes for TB treatment (first regimen only)*/
@@ -481,6 +489,8 @@ public:
 	enum TEST_RESULT {TEST_TRUE_POS, TEST_FALSE_POS, TEST_TRUE_NEG, TEST_FALSE_NEG};
 	/** Strings corresponding to SimContext::TEST_RESULT */
 	static const char *TEST_RESULT_STRS[];
+	/** The number of time periods for background HIV screening */
+	static const int SCREENING_PERIODS_NUM = 4;
 
 	/* Pediatrics specific constants */
 	/** Size of SimContext::PEDS_HIV_STATE */
@@ -601,8 +611,10 @@ public:
 		/** RunSpecs D7 */
 		double discountFactor;
 		double originalDiscRate;
-		/** RunSpecs E9 */
+		/** RunSpecs F9 */
 		double maxPatientCD4;
+		/** RunSpecs F10 */
+		bool enableARTCD4Envelope;
 		/** RunSpecs F36-F38 */
 		int monthRecordARTEfficacy[ART_NUM_MTHS_RECORD];
 		/** RunSpecs E12 */
@@ -903,21 +915,23 @@ public:
 		//LTFU F33-F37 **/
 		double probRemainOnOIProph;
 		double probRemainOnOITreatment;
-		//LTFU Q4-Q13 **/
+		//LTFU Q4-T19 **/
 		int minMonthsRemainLost;
-		double regressionCoefficientsRTC[RTC_NUM_COEFF];
+		int RTCPeriodThresholds[RTC_INTV_NUM_PERIODS-1];
+		double regressionCoefficientsRTC[RTC_NUM_COEFF][RTC_INTV_NUM_PERIODS];
+		double interventionCostsRTC[RTC_INTV_NUM_PERIODS];
 		double CD4ThresholdRTC;
-		//LTFU W8-W22 **/
-		bool severeOIsRTC[OI_NUM];
-		//LTFU U30-U32 **/
+		//LTFU Z13-Z27 **/
+		bool severeOIsRTC[SimContext::OI_NUM];
+		//LTFU U37-U39 **/
 		int maxMonthsAfterObservedFailureToRestartRegimen;
 		double probRestartRegimenWithoutObservedFailure;
 		bool recheckARTStartPoliciesAtRTC;
-		//LTFU Q37-Z44 **/
+		//LTFU Q44-Z51 **/
 		bool useProbSuppByPrevOutcome;
 		double probSuppressionWhenReturnToFailed[ART_NUM_LINES];
 		double probSuppressionWhenReturnToSuppressed[ART_NUM_LINES];
-		//LTFU T48-T49 **/
+		//LTFU T55-T56 **/
 		double probResumeInterventionRTC;
 		double costResumeInterventionRTC;
 
@@ -1387,7 +1401,7 @@ public:
 		double probPulmonaryOnRelapseHIVNeg;
 		double probPulmonaryOnRelapseHIVPos[CD4_NUM_STRATA];
 
-		//TB T66-T72
+		//TB T68-T74
 		double probSputumHiOnRelapsePulmHIVNeg;
 		double probSputumHiOnRelapsePulmHIVPos[CD4_NUM_STRATA];
 
@@ -1509,17 +1523,16 @@ public:
 		double TBDiagnosticsInitIntervalProb;
 		int TBDiagnosticsInitInterval[TB_DIAG_INIT_POLICY_INTV_NUM];
 		int TBDiagnosticsInitIntervalBounds[TB_DIAG_INIT_POLICY_INTV_NUM-1];
-		int TBDiagnosticsInitMinMthsPostTreat;
 
-		//TBDiag C19-E22
+		//TBDiag C17-E20
 		int TBDiagnosticsTestOrder[2][TB_DIAG_TEST_ORDER_NUM];
 		bool TBDiagnosticsTestOrderDST[2][TB_DIAG_TEST_ORDER_NUM];
 
-		//TBDiag C82-H83
+		//TBDiag C80-H81
 		double TBDiagnosticsInitInTreatmentHIVNeg[TB_NUM_STATES];
 		double TBDiagnosticsInitInTreatmentHIVPos[TB_NUM_STATES];
 
-		//TBDiag F27-K37
+		//TBDiag A24-K35
 		bool TBDiagnosticSequenceMatrix2Tests[TB_DIAG_STATUS_NUM];
 		bool TBDiagnosticSequenceMatrix3Tests[TB_DIAG_STATUS_NUM][TB_DIAG_STATUS_NUM];
 		bool TBDiagnosticSequenceMatrix4Tests[TB_DIAG_STATUS_NUM][TB_DIAG_STATUS_NUM][TB_DIAG_STATUS_NUM];
@@ -1541,21 +1554,23 @@ public:
 		double probHIVDetUponLinkageIntegrated;
 		double probHIVDetUponLinkageNonIntegrated;
 
-		TBTest TBTests[TB_NUM_TESTS];
+		TBTest TBTests[SimContext::TB_NUM_TESTS];
 
 		//TBTreat C5-G14
-		double TBTreatmentProbInitialLine[2][TB_NUM_STRAINS][TB_NUM_TREATMENTS];
+		double TBTreatmentProbInitialLine[2][SimContext::TB_NUM_STRAINS][TB_NUM_TREATMENTS];
 
 		//TBTreat C20-F29
 		double TBTreatmentProbRepeatLine[TB_NUM_TREATMENTS];
 		int TBTreatmentMaxRepeats[TB_NUM_TREATMENTS];
 		double TBTreatmentProbResistAfterFail[TB_NUM_TREATMENTS];
 		double TBTreatmentProbResistAfterDefault[TB_NUM_TREATMENTS];
+		double monthsToTreatmentMean;
+		double monthsToTreatmentStdDev;
 		double probEmpiricWithObservedHistMDR;
 		double probEmpiricWithObservedHistXDR;
-		int empiricTreatmentNum[TB_NUM_STRAINS];
+		int empiricTreatmentNum[SimContext::TB_NUM_STRAINS];
 
-		TBTreatment TBTreatments[TB_NUM_TREATMENTS];
+		TBTreatment TBTreatments[SimContext::TB_NUM_TREATMENTS];
 
 
 	}; /* end TBInputs */
@@ -1659,26 +1674,38 @@ public:
 		double HIVTestNegativeCost[HIV_INF_NUM];
 		double HIVTestPositiveQOLModifier[HIV_INF_NUM];
 		double HIVTestNegativeQOLModifier[HIV_INF_NUM];
-		//HIV test perform cost is stratified by HIV_INF in the input file but expanded via copying the HIV negative cost upon reading into the model, for consistency with the initial cost
 		double HIVTestCost[HIV_EXT_INF_NUM];
 
 		//HIVTest AF38-AJ39
 		double HIVTestInitialCost[HIV_EXT_INF_NUM];
 		double HIVTestNonReturnCost[HIV_EXT_INF_NUM];
 		
-		//HIVTest AF43-AJ48 
-		double HIVBackgroundAcceptProb[HIV_EXT_INF_NUM];
+		//HIVTest AD45-AI48 
+		int screeningThresholds[SCREENING_PERIODS_NUM-1];
+		int backgroundTestOrder[SCREENING_PERIODS_NUM];
+		
+		//HIVTest AF54-AJ57
 		double HIVBackgroundReturnProb[HIV_EXT_INF_NUM];
-		double HIVBackgroundPositiveProb[HIV_EXT_INF_NUM];
+		
 		double HIVBackgroundTestCost[HIV_EXT_INF_NUM];
 		double HIVBackgroundPositiveCost[HIV_EXT_INF_NUM];
 		double HIVBackgroundNegativeCost[HIV_EXT_INF_NUM];
-		//HIVTest AF50
+		//HIVTest AF59
 		int HIVBackgroundStartAge;
-		//HIVTest AF51 
-		double HIVBackgroundProbLinkage;
+		/** Class for time-stratified backround HIV test characteristics */
+		class BackgroundTest {
+		public:
+			/** The monthly probability of accepting the test */
+			double acceptProb[HIV_EXT_INF_NUM];
+			/** The probability of testing positive */
+			double positiveProb[HIV_EXT_INF_NUM];
+			/** The probability of linking to care upon testing positive */
+			double probLinkage;
+		};
+		//HIVTest AF65-AJ88
+		BackgroundTest HIVBackgroundTests[SCREENING_PERIODS_NUM];
 
-		//HIVTest AF55-AH55
+		//HIVTest AF94-AF96
 		double HIVTestDetectionCost[HIV_POS_NUM];
 
 		//HIVTest AO4
@@ -2380,32 +2407,7 @@ private:
 	void readAdolescentARTInputs();
 	bool readAndSkipPast(const char* searchStr, FILE* file);
 	bool readAndSkipPast2(const char* searchStr1, const char *searchStr2, FILE *file);
-	/* optional function prints out a debugging file (.in_debug) to verify inputs have been read in correctly, called at the end of readInputs */
-	void printNewInputs();
 
-	void printRunSpecsInputs(FILE* printFile);
-	void printOutputInputs(FILE* printFile);
-	void printCohortInputs(FILE* printFile);
-	void printTreatmentInputsPart1(FILE* printFile);
-	void printTreatmentInputsPart2(FILE* printFile);
-	void printLTFUInputs(FILE* printFile);
-	void printHeterogeneityInputs(FILE* printFile);
-	void printSTIInputs(FILE* printFile);
-	void printProphInputs(FILE* printFile);
-	void printPedsProphInputs(FILE* printFile);
-	void printARTInputs(FILE* printFile);
-	void printNatHistInputs(FILE* printFile);
-	void printCHRMsInputs(FILE* printFile);
-	void printCostInputs(FILE* printFile);
-	void printTBInputs(FILE* printFile);
-	void printQOLInputs(FILE* printFile);
-	void printHIVTestInputs(FILE* printFile);
-	void printPedsInputs(FILE* printFile);
-	void printPedsARTInputs(FILE* printFile);
-	void printPedsCostInputs(FILE* printFile);
-	void printEIDInputs(FILE* printFile);
-	void printAdolescentInputs(FILE* printFile);
-	void printAdolescentARTInputs(FILE* printFile);
 };
 
 /* getRunSpecsInputs returns a const pointer to the RunSpecsInputs data class */

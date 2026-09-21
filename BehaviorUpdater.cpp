@@ -136,26 +136,35 @@ void BehaviorUpdater::performMonthlyUpdates() {
 
 	/** If patient is LTFU, roll for return to care */
 	if (patient->getMonitoringState()->currLTFUState == SimContext::LTFU_STATE_LOST) {
+		int period = SimContext::RTC_INTV_NUM_PERIODS-1;
+		for(int i = 0; i < SimContext::RTC_INTV_NUM_PERIODS-1; i++){
+			if(patient->getGeneralState()->monthNum < simContext->getLTFUInputs()->RTCPeriodThresholds[i]){
+				period = i;
+				break;
+			}
+		}
+		incrementCostsRTCMonthly(simContext->getLTFUInputs()->interventionCostsRTC[period]);
 		/** Return if we have not reached min months and there is not an acute OI */
 		int monthsLost = patient->getGeneralState()->monthNum - patient->getMonitoringState()->monthOfLTFUStateChange;
 		if ((monthsLost < simContext->getLTFUInputs()->minMonthsRemainLost) &&
-			!patient->getDiseaseState()->hasCurrTrueOI)
+			!patient->getDiseaseState()->hasCurrTrueOI){
 			return;
-
+		}	
+		
 		/** Calculate the probability of return to care */
-		double logitRTC = simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_BACKGROUND];
+		double logitRTC = simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_BACKGROUND][period];
 		if ((patient->getPedsState()->ageCategoryCD4Metric == SimContext::CD4_ABSOLUTE) && (patient->getDiseaseState()->currTrueCD4 < simContext->getLTFUInputs()->CD4ThresholdRTC))
-			logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_CD4];
+			logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_CD4][period];
 		// logit adjustment in month of acute OI
 		if (patient->getDiseaseState()->hasCurrTrueOI){
 			if (simContext->getLTFUInputs()->severeOIsRTC[patient->getDiseaseState()->typeCurrTrueOI])
-				logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_ACUTESEVEREOI];
+				logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_ACUTESEVEREOI][period];
 			else
-				logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_ACUTEMILDOI];
+				logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_ACUTEMILDOI][period];
 		}
 		// logit adjustment in the month after a TB positive diagnosis
 		if(patient->getTBState()->monthOfTBPosDiagnosis != SimContext::NOT_APPL && patient->getGeneralState()->monthNum == patient->getTBState()->monthOfTBPosDiagnosis + 1){
-			logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_TBPOS];
+			logitRTC += simContext->getLTFUInputs()->regressionCoefficientsRTC[SimContext::RTC_TBPOS][period];
 		}
 		double probRTC = pow(1 + exp(0 - logitRTC), -1);
 
@@ -172,7 +181,7 @@ void BehaviorUpdater::performMonthlyUpdates() {
 
 			// Output tracing if enabled
 			if (patient->getGeneralState()->tracingEnabled) {
-				tracer->printTrace(1, "**%d PATIENT RETURNED TO CARE;\n", patient->getGeneralState()->monthNum);
+				tracer->printTrace(1, "**%d PATIENT RETURNED TO CARE, Current RTC Logit: %lf;\n", patient->getGeneralState()->monthNum, logitRTC);
 			}
 
 			//Check to see if should resume intervention if active

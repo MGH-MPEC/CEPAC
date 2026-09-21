@@ -163,38 +163,25 @@ void StateUpdater::setInitialTBProphState() {
  *  Also sets the patient not to be scheduled to start any TB treatment and determines initial TB treatment history for those who start the model with such a history
  * */
 void StateUpdater::setInitialTBTreatmentState() {
-	patient->tbState.isScheduledForTreatment = false;
-	patient->tbState.isOnTreatment = false;
-	patient->tbState.isOnEmpiricTreatment = false;
-	patient->tbState.hasIncompleteTreatment = false;
-	patient->tbState.everHadNonInitialTreatmentOrEmpiric = false;
-	patient->tbState.willIncreaseResistanceUponDefault = false;
-	patient->tbState.monthOfMortEfficacyStop = SimContext::NOT_APPL;
-	for(int i = 0; i < SimContext::TB_NUM_UNFAVORABLE; i++)
-		patient->tbState.hasUnfavorableOutcome[i] = false;
-	
+	bool everCompletedTreatment = false;
 	if(patient->tbState.observedHistActiveTBAtEntry){
 		patient->tbState.everOnTreatmentOrEmpiric = true;
-		patient->tbState.hasStoppedTreatmentOrEmpiric = true;
-		// Treatment stop or transition to treatment default TB state must have occurred at least 1 month ago to keep outcomes synced with those who stop treatment after model entry
 		double monthsSinceStopMean = simContext->getTBInputs()->monthsSinceInitTreatStopMean;
 		double monthsSinceStopStdDev = simContext->getTBInputs()->monthsSinceInitTreatStopStdDev;
 		int monthsSinceInitTreatStop = (int) (CepacUtil::getRandomGaussian(monthsSinceStopMean, monthsSinceStopStdDev, 13020, patient) + 0.5);
 		if(patient->tbState.currTrueTBDiseaseState == SimContext::TB_STATE_TREAT_DEFAULT){
-			patient->tbState.everCompletedTreatmentOrEmpiric = false;
-			if(monthsSinceInitTreatStop < simContext->getTBInputs()->monthsToLongTermEffectsLTFU + 1){
-				monthsSinceInitTreatStop = simContext->getTBInputs()->monthsToLongTermEffectsLTFU + 1;
+			if(monthsSinceInitTreatStop < simContext->getTBInputs()->monthsToLongTermEffectsLTFU){
+				monthsSinceInitTreatStop = simContext->getTBInputs()->monthsToLongTermEffectsLTFU;
 			}
 		}
 		// Previously Treated
 		else{
-			patient->tbState.everCompletedTreatmentOrEmpiric = true;
-			if(monthsSinceInitTreatStop < 1){
-				monthsSinceInitTreatStop = 1;
+			if(monthsSinceInitTreatStop < 0){
+				monthsSinceInitTreatStop = 0;
 			}	
+			everCompletedTreatment = true;
 		}	
-		patient->tbState.monthOfInitialTreatmentStop = -1 * monthsSinceInitTreatStop;
-		patient->tbState.monthOfTreatmentOrEmpiricStop = patient->tbState.monthOfInitialTreatmentStop;
+		patient->tbState.monthsSinceInitTBTreatStopAtEntry = monthsSinceInitTreatStop;
 		// Determine the initial TB treatment line they stopped before model entry - the assumption is made that their TB strain was identified correctly because they were successfully cured by this treatment
 		int lineNum = SimContext::TB_NUM_TREATMENTS - 1;
 		SimContext::TB_STRAIN obsvStrain = patient->tbState.currTrueTBResistanceStrain;
@@ -210,9 +197,18 @@ void StateUpdater::setInitialTBTreatmentState() {
 	}
 	else{
 		patient->tbState.everOnTreatmentOrEmpiric = false;
-		patient->tbState.hasStoppedTreatmentOrEmpiric = false;
-		patient->tbState.everCompletedTreatmentOrEmpiric = false;
 	}
+	patient->tbState.everCompletedTreatmentOrEmpiric = everCompletedTreatment;
+	patient->tbState.isOnTreatment = false;
+	patient->tbState.everHadNonInitialTreatmentOrEmpiric = false;
+	patient->tbState.isScheduledForTreatment = false;
+	patient->tbState.isOnEmpiricTreatment = false;
+	patient->tbState.hasIncompleteTreatment = false;
+	patient->tbState.hasStoppedTreatmentOrEmpiric = false;
+	patient->tbState.willIncreaseResistanceUponDefault = false;
+	patient->tbState.monthOfMortEfficacyStop = SimContext::NOT_APPL;
+	for(int i = 0; i < SimContext::TB_NUM_UNFAVORABLE; i++)
+		patient->tbState.hasUnfavorableOutcome[i] = false;
 } /* end setInitialTBTreatmentState */
 
 /** \brief incrementMonth increments the simulation month number and patient age by 1
@@ -670,8 +666,17 @@ void StateUpdater::setDetectedHIVState(bool isDetected, SimContext::HIV_DET type
 		if (typeDetection == SimContext::HIV_DET_OI_PREV_DET){
 			runStats->hivScreening.numDetectedByOIsPrevDetected[oiType]++;
 		}
+		int period = SimContext::SCREENING_PERIODS_NUM-1;
+		for(int i = 0; i < SimContext::SCREENING_PERIODS_NUM-1; i++){
+			if(monthNum < simContext->getHIVTestInputs()->screeningThresholds[i]){
+				period = i;
+				break;
+			}
+		}
+		
 		if (patient->diseaseState.isPrevalentHIVCase) {
 			runStats->hivScreening.numDetectedPrevalentMeans[typeDetection]++;
+			runStats->hivScreening.numDetectedPrevalentMeansByTime[typeDetection][period]++;
 			if (typeDetection != SimContext::HIV_DET_BACKGROUND_PREV_DET && typeDetection != SimContext::HIV_DET_OI_PREV_DET && typeDetection != SimContext::HIV_DET_SCREENING_PREV_DET){
 				runStats->hivScreening.numAtDetectionPrevalentCD4Metric[patient->pedsState.ageCategoryCD4Metric]++;
 				runStats->hivScreening.numAtDetectionPrevalentHIVCD4Metric[hivPosState][patient->pedsState.ageCategoryCD4Metric]++;
@@ -681,12 +686,15 @@ void StateUpdater::setDetectedHIVState(bool isDetected, SimContext::HIV_DET type
 					runStats->hivScreening.CD4AtDetectionPrevalentSumHIV[hivPosState]+= patient->diseaseState.currTrueCD4;
 				runStats->hivScreening.monthsToDetectionPrevalentSum += monthNum;
 				runStats->hivScreening.monthsToDetectionPrevalentSumSquares += monthNum * monthNum;
+				runStats->hivScreening.LMsToDetectionPrevalentSum += patient->generalState.LMsDiscounted;
+				runStats->hivScreening.LMsToDetectionPrevalentSumSquares += patient->generalState.LMsDiscounted * patient->generalState.LMsDiscounted;
 				runStats->hivScreening.ageMonthsAtDetectionPrevalentSum += ageMonths;
 				runStats->hivScreening.ageMonthsAtDetectionPrevalentSumSquares += ageMonths * ageMonths;
 			}
 		}
 		else {
 			runStats->hivScreening.numDetectedIncidentMeans[typeDetection]++;
+			runStats->hivScreening.numDetectedIncidentMeansByTime[typeDetection][period]++;
 			if (typeDetection != SimContext::HIV_DET_BACKGROUND_PREV_DET && typeDetection != SimContext::HIV_DET_OI_PREV_DET && typeDetection != SimContext::HIV_DET_SCREENING_PREV_DET && typeDetection != SimContext::HIV_DET_TB_PREV_DET){
 				runStats->hivScreening.numAtDetectionIncidentCD4Metric[patient->pedsState.ageCategoryCD4Metric]++;
 				runStats->hivScreening.numAtDetectionIncidentHIVCD4Metric[hivPosState][patient->pedsState.ageCategoryCD4Metric]++;
@@ -725,6 +733,13 @@ void StateUpdater::setLinkedState(bool isLinked, SimContext::HIV_DET typeLinked)
 		SimContext::HIV_POS hivPosState = patient->diseaseState.infectedHIVPosState;
 		int monthNum = patient->generalState.monthNum;
 		int ageMonths = patient->generalState.ageMonths;
+		int period = SimContext::SCREENING_PERIODS_NUM-1;
+		for(int i = 0; i < SimContext::SCREENING_PERIODS_NUM-1; i++){
+			if(monthNum < simContext->getHIVTestInputs()->screeningThresholds[i]){
+				period = i;
+				break;
+			}
+		}
 
 		if(typeLinked == SimContext::HIV_DET_INITIAL)
 			runStats->hivScreening.numLinkedAtInit[hivPosState]++;
@@ -736,6 +751,7 @@ void StateUpdater::setLinkedState(bool isLinked, SimContext::HIV_DET typeLinked)
 		costStats->popSummary.genderDistributionAtLinkage[patient->generalState.gender]++;
 		costStats->popSummary.ageDistributionAtLinkage[getAgeCategoryLinkageStats(patient->generalState.ageMonths)]++;
 		runStats->hivScreening.numLinkedMeans[typeLinked]++;
+		runStats->hivScreening.numLinkedMeansByTime[typeLinked][period]++;
 		runStats->hivScreening.numAtLinkageCD4Metric[patient->pedsState.ageCategoryCD4Metric]++;
 		runStats->hivScreening.numAtLinkageHIVCD4Metric[hivPosState][patient->pedsState.ageCategoryCD4Metric]++;
 		runStats->hivScreening.numAtLinkageCD4HIV[cd4Strata][hivPosState]++;
@@ -744,11 +760,12 @@ void StateUpdater::setLinkedState(bool isLinked, SimContext::HIV_DET typeLinked)
 			runStats->hivScreening.CD4AtLinkageSumHIV[hivPosState]+=patient->diseaseState.currTrueCD4;
 		runStats->hivScreening.monthsToLinkageSum += monthNum;
 		runStats->hivScreening.monthsToLinkageSumSquares += monthNum*monthNum;
-		runStats->hivScreening.ageMonthsAtLinkageSum += ageMonths;
-		runStats->hivScreening.ageMonthsAtLinkageSumSquares += ageMonths * ageMonths;
-
 		runStats->hivScreening.monthsToLinkageSumMeans[typeLinked] += monthNum;
 		runStats->hivScreening.monthsToLinkageSumSquaresMeans[typeLinked] += monthNum*monthNum;
+		runStats->hivScreening.ageMonthsAtLinkageSum += ageMonths;
+		runStats->hivScreening.ageMonthsAtLinkageSumSquares += ageMonths * ageMonths;
+		runStats->hivScreening.LMsToLinkageSum += patient->generalState.LMsDiscounted;
+		runStats->hivScreening.LMsToLinkageSumSquares += patient->generalState.LMsDiscounted * patient->generalState.LMsDiscounted;
 	}
 } /* end setLinkedState */
 
@@ -2192,6 +2209,14 @@ void StateUpdater::setCurrLTFUState(SimContext::LTFU_STATE ltfuState) {
 	else if (ltfuState == SimContext::LTFU_STATE_RETURNED) {
 		setCareState(SimContext::HIV_CARE_RTC);
 		runStats->ltfuStats.numReturnToCareCD4[patient->diseaseState.currTrueCD4Strata]++;
+		int period = SimContext::RTC_INTV_NUM_PERIODS-1;
+		for(int i = 0; i < SimContext::RTC_INTV_NUM_PERIODS-1; i++){
+			if(patient->generalState.monthNum < simContext->getLTFUInputs()->RTCPeriodThresholds[i]){
+				period = i;
+				break;
+			}
+		}
+		runStats->ltfuStats.numReturnToCareByTime[period]++;
 		runStats->ltfuStats.monthsLostBeforeReturnSum += monthsPrevState;
 		runStats->ltfuStats.monthsLostBeforeReturnSumSquares += monthsPrevState * monthsPrevState;
 		if (!patient->monitoringState.hadPrevRTC)
@@ -3694,51 +3719,51 @@ void StateUpdater::performTBDiagnosis(int currIndex, bool atInit){
 		}
 	}	
 	if(willLink){		
-		//Set their TB state to in care
-		setTBCareState(SimContext::TB_CARE_IN_CARE);
-		// Output tracing if enabled
-		if (patient->generalState.tracingEnabled) {
-			tracer->printTrace(1, "**%d LINKING TO TB CARE\n", patient->generalState.monthNum);
-		}
-
-		//If patient is on empiric treatment transition them to real treatment
-		if (patient->tbState.isOnEmpiricTreatment){
-			//If patient has observed strain and empiric treatment is for different strain do not transition
-			bool doTransition = true;
-			if (patient->tbState.hasObservedTBResistanceStrain){
-				SimContext::TB_STRAIN obsvStrain = patient->tbState.currObservedTBResistanceStrain;
-				if (simContext->getTBInputs()->empiricTreatmentNum[obsvStrain] != patient->tbState.currEmpiricTreatmentNum)
-					doTransition = false;
+			//Set their TB state to in care
+			setTBCareState(SimContext::TB_CARE_IN_CARE);
+			// Output tracing if enabled
+			if (patient->generalState.tracingEnabled) {
+				tracer->printTrace(1, "**%d LINKING TO TB CARE\n", patient->generalState.monthNum);
 			}
-			if(doTransition)
-				transitionEmpiricToRealTreatment();
-		}
-		// If patient is HIV Pos and has not yet linked to HIV care, roll for detection and schedule initial visit if so
-		if (patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG && !patient->monitoringState.isLinked){
-			double randNum = CepacUtil::getRandomDouble(140080, patient);
-			double probDet = 0;
-			if (simContext->getTBInputs()->isIntegrated)
-				probDet = simContext->getTBInputs()->probHIVDetUponLinkageIntegrated;
-			else
-				probDet = simContext->getTBInputs()->probHIVDetUponLinkageNonIntegrated;
 
-			if (randNum < probDet) {
-				if(patient->monitoringState.isDetectedHIVPositive){
-					setDetectedHIVState(true, SimContext::HIV_DET_TB_PREV_DET);
-					setLinkedState(true, SimContext::HIV_DET_TB_PREV_DET);
-				}	
-				else{
-					setDetectedHIVState(true, SimContext::HIV_DET_TB);
-					setLinkedState(true, SimContext::HIV_DET_TB);
+			//If patient is on empiric treatment transition them to real treatment
+			if (patient->tbState.isOnEmpiricTreatment){
+				//If patient has observed strain and empiric treatment is for different strain do not transition
+				bool doTransition = true;
+				if (patient->tbState.hasObservedTBResistanceStrain){
+					SimContext::TB_STRAIN obsvStrain = patient->tbState.currObservedTBResistanceStrain;
+					if (simContext->getTBInputs()->empiricTreatmentNum[obsvStrain] != patient->tbState.currEmpiricTreatmentNum)
+						doTransition = false;
 				}
+				if(doTransition)
+					transitionEmpiricToRealTreatment();
+			}
+			// If patient is HIV Pos and has not yet linked to HIV care, roll for detection and schedule initial visit if so
+			if (patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG && !patient->monitoringState.isLinked){
+				double randNum = CepacUtil::getRandomDouble(140080, patient);
+				double probDet = 0;
+				if (simContext->getTBInputs()->isIntegrated)
+					probDet = simContext->getTBInputs()->probHIVDetUponLinkageIntegrated;
+				else
+					probDet = simContext->getTBInputs()->probHIVDetUponLinkageNonIntegrated;
 
-				// Set next month as a clinic visit
-				scheduleInitialClinicVisit(patient->generalState.monthNum +1);
-				if (patient->generalState.tracingEnabled){
-					tracer->printTrace(1, "**%d HIV DETECTED AND LINKED BY TB;\n", patient->generalState.monthNum);
+				if (randNum < probDet) {
+					if(patient->monitoringState.isDetectedHIVPositive){
+						setDetectedHIVState(true, SimContext::HIV_DET_TB_PREV_DET);
+						setLinkedState(true, SimContext::HIV_DET_TB_PREV_DET);
+					}	
+					else{
+						setDetectedHIVState(true, SimContext::HIV_DET_TB);
+						setLinkedState(true, SimContext::HIV_DET_TB);
+					}
+
+					// Set next month as a clinic visit
+					scheduleInitialClinicVisit(patient->generalState.monthNum +1);
+					if (patient->generalState.tracingEnabled){
+						tracer->printTrace(1, "**%d HIV DETECTED AND LINKED BY TB;\n", patient->generalState.monthNum);
+					}
 				}
 			}
-		}
 		//If they are HIV LTFU from an integrated TB/HIV clinic, check whether they should automatically be returned to care
 		else if(patient->monitoringState.careState == SimContext::HIV_CARE_LTFU && simContext->getTBInputs()->isIntegrated && simContext->getTBInputs()->RTCForHIVUponLinkageIntegrated){
 			setCurrLTFUState(SimContext::LTFU_STATE_RETURNED);
@@ -3994,7 +4019,7 @@ void StateUpdater::stopCurrTBTreatment(bool isFinished, bool isCured) {
 
 	// Update patient state for stopping TB treatment
 	patient->tbState.isOnTreatment = false;
-	if(!patient->tbState.hasStoppedTreatmentOrEmpiric){
+	if(!patient->tbState.hasStoppedTreatmentOrEmpiric && !patient->tbState.observedHistActiveTBAtEntry){
 		patient->tbState.monthOfInitialTreatmentStop = patient->generalState.monthNum;
 	}
 	patient->tbState.hasStoppedTreatmentOrEmpiric = true;
@@ -4112,7 +4137,7 @@ void StateUpdater::stopEmpiricTBTreatment(bool isFinished, bool isCured) {
 	}
 
 	patient->tbState.isOnEmpiricTreatment = false;
-	if(!patient->tbState.hasStoppedTreatmentOrEmpiric){
+	if(!patient->tbState.hasStoppedTreatmentOrEmpiric && !patient->tbState.observedHistActiveTBAtEntry){
 		patient->tbState.monthOfInitialTreatmentStop = patient->generalState.monthNum;
 	}	
 	patient->tbState.hasStoppedTreatmentOrEmpiric = true;
@@ -4150,7 +4175,7 @@ void StateUpdater::transitionEmpiricToRealTreatment(){
 } /* end transitionEmpiricToRealTreatment */
 
 
-/** \brief scheduleNextTBTreatment updates the patients next scheduled TB treatment after events such as TB RTC and returning DST results 
+/** \brief scheduleNextTBTreatment updates the patients next scheduled TB treatment and lag time to start
  *
  * \param treatNum a int indicating the next treatment line the patient should go on
  * \param monthStart an integer indicating which month the next treatment should start
@@ -4247,8 +4272,9 @@ void StateUpdater::setTBLTFU() {
 	patient->tbState.careState = SimContext::TB_CARE_LTFU;
 	patient->tbState.monthOfLTFU = patient->generalState.monthNum;
 	patient->tbState.willTreatmentDefault = false;
-	//Now that there is no longer an input for lag to treatment start, people should not be scheduled for TB treatment when they go TB LTFU 
-	assert(!patient->tbState.isScheduledForTreatment);
+	//Unschedule any tb treatments
+	if (patient->tbState.isScheduledForTreatment)
+		unscheduleNextTBTreatment();
 	//Stop the current treatment regimen if any
 	if (patient->tbState.isOnTreatment){
 		SimContext::TB_STATE tbState = patient->tbState.currTrueTBDiseaseState;
@@ -4468,9 +4494,6 @@ void StateUpdater::setTBSelfCure(bool isSelfCured){
 	//stop tb treatment if any
 	if (patient->tbState.isOnTreatment)
 		stopCurrTBTreatment(true, true);
-	//Unschedule TB treatment if scheduled (for instance, if they just returned to care at a non-integrated clinic last month)
-	if (patient->tbState.isScheduledForTreatment)
-		unscheduleNextTBTreatment();
 	//Unschedule any prophs and stop current prophs
 	if (patient->tbState.isScheduledForProph)
 		unscheduleNextTBProph();
@@ -5025,7 +5048,6 @@ void StateUpdater::updatePopulationStats() {
 		}
 	}
 
-
 	//Add monthly cumulative costs
 	double cumulCohortCosts= 0;
 	double cumulCohortCostsType[SimContext::COST_NUM_TYPES];
@@ -5127,14 +5149,27 @@ void StateUpdater::updatePopulationStats() {
 		runStats->popSummary.LMsHIVPositiveSum += patient->generalState.LMsDiscounted;
 		runStats->popSummary.QALMsHIVPositiveSum += patient->generalState.qualityAdjustLMsDiscounted;
 		// If patient dies HIV positive and undetected, update the associated HIV screening stats
+		int period = SimContext::SCREENING_PERIODS_NUM-1;
+		for(int i = 0; i < SimContext::SCREENING_PERIODS_NUM-1; i++){
+			if(patient->generalState.monthNum < simContext->getHIVTestInputs()->screeningThresholds[i]){
+				period = i;
+				break;
+			}
+		}
 		if (!patient->monitoringState.isDetectedHIVPositive) {
-			if (patient->diseaseState.isPrevalentHIVCase)
+			
+			if (patient->diseaseState.isPrevalentHIVCase){
 				runStats->hivScreening.numDetectedPrevalentMeans[SimContext::HIV_DET_UNDETECTED]++;
-			else
+				runStats->hivScreening.numDetectedPrevalentMeansByTime[SimContext::HIV_DET_UNDETECTED][period]++;
+			}	
+			else{
 				runStats->hivScreening.numDetectedIncidentMeans[SimContext::HIV_DET_UNDETECTED]++;
+				runStats->hivScreening.numDetectedIncidentMeansByTime[SimContext::HIV_DET_UNDETECTED][period]++;
+			}	
 		}
 		if(!patient->monitoringState.isLinked){
 			runStats->hivScreening.numLinkedMeans[SimContext::HIV_DET_UNDETECTED]++;
+			runStats->hivScreening.numLinkedMeansByTime[SimContext::HIV_DET_UNDETECTED][period]++;
 		}
 	}
 	else{
@@ -6146,7 +6181,26 @@ void StateUpdater::incrementCostsInterventionMonthly(double cost){
 	incrementCostsCommon(cost, 1.0);
 } /* end incrementCostsInterventionMonthly */
 
-
+/** \brief incrementCostsRTCMonthly adds the monthly RTC intervention cost
+ *
+ * \param cost a double representing the cost to be incremented
+ * 
+ * The RTC costs will be discounted. 
+ *
+ * \see StateUpdater::incrementCostsCommon(double, double)
+ **/
+void StateUpdater::incrementCostsRTCMonthly(double cost) {
+	runStats->overallCosts.costsRTCInterventions += cost * patient->generalState.discountFactor;
+	int period = SimContext::RTC_INTV_NUM_PERIODS-1;
+	for(int i = 0; i < SimContext::RTC_INTV_NUM_PERIODS-1; i++){
+		if(patient->generalState.monthNum < simContext->getLTFUInputs()->RTCPeriodThresholds[i]){
+			period = i;
+			break;
+		}
+	}
+	runStats->overallCosts.costsRTCByTIme[period] += cost * patient->generalState.discountFactor;
+	incrementCostsCommon(cost, 1.0);
+} /* end incrementCostsRTCMonthly */
 /** \brief incrementCostsProph adds a prophylaxis treatment cost to the patients total
  *
  * \param oiType a SimContext::OI_TYPE indicating the OI prophylaxis regimen that caused the cost
@@ -6694,6 +6748,15 @@ void StateUpdater::updateInitialDistributions() {
 	runStats->initialDistributions.numPatientsHVLLevel[patient->diseaseState.currTrueHVLStrata]++;
 	runStats->initialDistributions.numPatientsHVLSetpointLevel[patient->diseaseState.setpointHVLStrata]++;
 	runStats->initialDistributions.sumInitialAgeMonths += patient->generalState.ageMonths;
+	runStats->initialDistributions.ageMonthsSumSquares += patient->generalState.ageMonths * patient->generalState.ageMonths;
+	/* finding the highest initial age months of the entire cohort upon HIV infection */
+	if (runStats->initialDistributions.highestInitialAgeMonths < patient->generalState.ageMonths) {
+		runStats->initialDistributions.highestInitialAgeMonths = patient->generalState.ageMonths;
+	}
+	/* finding the lowest initial age months of the entire cohort upon HIV infection */
+	if (runStats->initialDistributions.lowestInitialAgeMonths > patient->generalState.ageMonths) {
+		runStats->initialDistributions.lowestInitialAgeMonths = patient->generalState.ageMonths;
+	}
 	for (int i = 0; i < SimContext::OI_NUM; i++) {
 		if (patient->diseaseState.hasTrueOIHistory[i]) {
 			runStats->initialDistributions.numPriorOIHistories[i]++;
@@ -6736,7 +6799,7 @@ void StateUpdater::updateOverallSurvival(double percentOfMonth) {
 	runStats->overallSurvival.LMsHIVState[detectedState] +=
 		percentOfMonth * patient->generalState.discountFactor;
 	runStats->overallSurvival.QALMsHIVState[detectedState] +=
-		percentOfMonth * patient->generalState.discountFactor * patient->generalState.QOLValue;
+		percentOfMonth * patient->generalState.discountFactor * patient->generalState.QOLValue;	
 
 	// If HIV negative, only update a few additional survival statistics and return
 	if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG) {
@@ -6945,14 +7008,11 @@ void StateUpdater::updateLongitSurvival() {
 				currTime->numTBLTFU++;
 			if (patient->tbState.isOnProph)
 				currTime->numOnTBProph[patient->tbState.currProphNum][patient->tbState.currTrueTBDiseaseState]++;
-			if (patient->tbState.isOnTreatment){
-				currTime->numOnTBTreatmentByState[patient->tbState.currTrueTBDiseaseState][patient->tbState.currTreatmentNum]++;
-				currTime->numOnTBTreatmentTotal[patient->tbState.currTreatmentNum]++;
-			}	
-			else if (patient->tbState.isOnEmpiricTreatment){
-				currTime->numOnEmpiricTBTreatmentByState[patient->tbState.currTrueTBDiseaseState][patient->tbState.currEmpiricTreatmentNum]++;
-				currTime->numOnEmpiricTBTreatmentTotal[patient->tbState.currEmpiricTreatmentNum]++;
-			}
+			if (patient->tbState.isOnTreatment)
+				currTime->numOnTBTreatment[patient->tbState.currTreatmentNum]++;
+			if (patient->tbState.isOnEmpiricTreatment)
+				currTime->numOnEmpiricTBTreatment[patient->tbState.currEmpiricTreatmentNum]++;
+
 			if (patient->tbState.currTrueTBDiseaseState != SimContext::TB_STATE_UNINFECTED)
 				currTime->numTBStrain[patient->tbState.currTrueTBResistanceStrain]++;
 

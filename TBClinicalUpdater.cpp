@@ -467,19 +467,26 @@ void TBClinicalUpdater::performTBTreatmentUpdates() {
 			SimContext::TB_STRAIN obsvStrain = SimContext::TB_STRAIN_DS;
 			if (patient->getTBState()->hasObservedTBResistanceStrain)
 				obsvStrain = patient->getTBState()->currObservedTBResistanceStrain;
-			// Roll for initial line
-			int lineNum = SimContext::TB_NUM_TREATMENTS - 1;
-			double randNum = CepacUtil::getRandomDouble(60190, patient);
-			bool treathist = patient->getTBState()->everOnTreatmentOrEmpiric;
-			for (int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++) {
-				if (randNum < simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i]) {
-					lineNum = i;
-					break;
+				// Roll for initial line
+				int lineNum = SimContext::TB_NUM_TREATMENTS - 1;
+				double randNum = CepacUtil::getRandomDouble(60190, patient);
+				bool treathist = patient->getTBState()->everOnTreatmentOrEmpiric;
+				for (int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++) {
+					if (randNum < simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i]) {
+						lineNum = i;
+						break;
+					}
+					randNum -= simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i];
 				}
-				randNum -= simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i];
-			}
-			//Schedule initial treatment for later this month
-			scheduleNextTBTreatment(lineNum, patient->getGeneralState()->monthNum);
+				//determine lag to treatment start
+				double timeLagMean = simContext->getTBInputs()->monthsToTreatmentMean;
+				double timeLagStdDev = simContext->getTBInputs()->monthsToTreatmentStdDev;
+				int timeLag = (int) (CepacUtil::getRandomGaussian(timeLagMean, timeLagStdDev, 60200, patient) + 0.5);
+				if (timeLag < 0)
+					timeLag = 0;
+
+			//Schedule initial treatment
+			scheduleNextTBTreatment(lineNum, patient->getGeneralState()->monthNum + timeLag);
 		}
 	}
 	// Evaluate treatment changes if on treatment and the intended duration has been exceeded
@@ -582,13 +589,13 @@ void TBClinicalUpdater::performTBTreatmentUpdates() {
 							tracer->printTrace(1, "**%d EARLY TB TREATMENT FAILURE OBSERVED;\n", patient->getGeneralState()->monthNum);
 						}
 					}
-					
+
 					//Roll for switch lines
 					int nextLine = tbTreat.nextTreatNumEarlyFail;
 					randNum = CepacUtil::getRandomDouble(60212, patient);
-					
+
 					if (nextLine != SimContext::NOT_APPL && randNum < tbTreat.probSwitchEarlyFail){
-						//determine next line and switch 
+						//determine next line and switch
 						stopCurrTBTreatment(false, false);
 						scheduleNextTBTreatment(nextLine, patient->getGeneralState()->monthNum, false);
 					}
@@ -800,34 +807,23 @@ bool TBClinicalUpdater::evaluateStartTBDiagnostics(){
 	bool hasPassedOneCriteria = false;
 	bool hasFailedOneCriteria = false;
 
-	if(patient->getTBState()->isOnEmpiricTreatment){
-		return false;
-	}
-
-	// Check criteria based on TB symptoms first because these can override the post-treatment waiting period
-	if (simContext->getTBInputs()->TBDiagnosticsInitPolicies[SimContext::TB_DIAG_INIT_SYMPTOMS]){
-		if (patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SYMPTOMS]){
-			double randNum = CepacUtil::getRandomDouble(80060, patient);
-			if (randNum < simContext->getTBInputs()->TBDiagnosticsInitSymptomsProb){
-				hasPassedOneCriteria = true;
-			}	
-			else{
-				hasFailedOneCriteria = true;
-			}	
-		}
-		else{
-				hasFailedOneCriteria = true;
-		}
-	}		
-	// TB Symptoms criteria are the only ones which are checked during the post-treatment diagnostics hiatus
-	if(patient->getTBState()->hasStoppedTreatmentOrEmpiric && (patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentOrEmpiricStop) < simContext->getTBInputs()->TBDiagnosticsInitMinMthsPostTreat){
-		return hasPassedOneCriteria;
-	}
-
 	//Upon HIV Diagnosis
 	if (simContext->getTBInputs()->TBDiagnosticsInitPolicies[SimContext::TB_DIAG_INIT_HIV]){
 		if (patient->getMonitoringState()->isDetectedHIVPositive && patient->getMonitoringState()->monthOfDetection == patient->getGeneralState()->monthNum)
 			hasPassedOneCriteria = true;
+		else
+			hasFailedOneCriteria = true;
+	}
+
+	//With symptoms
+	if (simContext->getTBInputs()->TBDiagnosticsInitPolicies[SimContext::TB_DIAG_INIT_SYMPTOMS]){
+		if (patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SYMPTOMS]){
+			double randNum = CepacUtil::getRandomDouble(80060, patient);
+			if (randNum < simContext->getTBInputs()->TBDiagnosticsInitSymptomsProb)
+				hasPassedOneCriteria = true;
+			else
+				hasFailedOneCriteria = true;
+		}
 		else
 			hasFailedOneCriteria = true;
 	}

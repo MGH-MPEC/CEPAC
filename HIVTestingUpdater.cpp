@@ -428,9 +428,19 @@ void HIVTestingUpdater::performBackgroundScreeningUpdates() {
 		extInfectedState = (SimContext::HIV_EXT_INF) patient->getDiseaseState()->infectedHIVState;
 	}
 
+	int period = SimContext::SCREENING_PERIODS_NUM-1;
+	for (int i = 0; i < SimContext::SCREENING_PERIODS_NUM-1; i++){
+        if (patient->getGeneralState()->monthNum < simContext->getHIVTestInputs()->screeningThresholds[i]){
+			period = i;
+            break;
+			;
+        }
+	}
+	int testNum = simContext->getHIVTestInputs()->backgroundTestOrder[period];
+	const SimContext::HIVTestInputs::BackgroundTest &bkgdTest = simContext->getHIVTestInputs()->HIVBackgroundTests[testNum];
 	/** Check if background testing is accepted by patient */
 	double randNum = CepacUtil::getRandomDouble(100040, patient);
-	if (randNum < simContext->getHIVTestInputs()->HIVBackgroundAcceptProb[extInfectedState]) {
+	if (randNum < bkgdTest.acceptProb[extInfectedState]) {
 		/** If test is accepted, accrue the cost of performing the test */
 		double cost = simContext->getHIVTestInputs()->HIVBackgroundTestCost[extInfectedState];
 		incrementCostsHIVMisc(cost);
@@ -440,15 +450,15 @@ void HIVTestingUpdater::performBackgroundScreeningUpdates() {
 		if (randNum < simContext->getHIVTestInputs()->HIVBackgroundReturnProb[extInfectedState]) {
 			/** Determine the test result */
 			randNum = CepacUtil::getRandomDouble(100060, patient);
-			if (randNum < simContext->getHIVTestInputs()->HIVBackgroundPositiveProb[extInfectedState]) {
+			if (randNum < bkgdTest.positiveProb[extInfectedState]) {
 				/** Increment cost, , and update identified state for a positive test result */
 				cost = simContext->getHIVTestInputs()->HIVBackgroundPositiveCost[extInfectedState];
 				incrementCostsHIVMisc(cost);
 
 				// Output tracing if enabled
 				if (patient->getGeneralState()->tracingEnabled) {
-					tracer->printTrace(1, "**%d HIV BACKGROUND TEST ACCEPT, RETURN, %s POSITIVE, $ %1.0lf\n",
-						patient->getGeneralState()->monthNum,
+					tracer->printTrace(1, "**%d HIV BACKGROUND TEST %d ACCEPT, RETURN, %s POSITIVE, $ %1.0lf\n",
+						patient->getGeneralState()->monthNum, testNum,
 						(infectedState != SimContext::HIV_INF_NEG) ? "TRUE" : "FALSE",
 						patient->getGeneralState()->costsDiscounted);
 				}
@@ -464,7 +474,7 @@ void HIVTestingUpdater::performBackgroundScreeningUpdates() {
 
 					//Roll for linkage
 					randNum = CepacUtil::getRandomDouble(100065, patient);
-					if (randNum < simContext->getHIVTestInputs()->HIVBackgroundProbLinkage) {
+					if (randNum < bkgdTest.probLinkage) {
 						if (wasPrevDetected)
 							setLinkedState(true,SimContext::HIV_DET_BACKGROUND_PREV_DET);
 						else
@@ -482,8 +492,8 @@ void HIVTestingUpdater::performBackgroundScreeningUpdates() {
 
 				// Output tracing if enabled
 				if (patient->getGeneralState()->tracingEnabled) {
-					tracer->printTrace(1, "**%d HIV BACKGROUND TEST ACCEPT, RETURN, %s NEGATIVE, $ %1.0lf\n",
-						patient->getGeneralState()->monthNum,
+					tracer->printTrace(1, "**%d HIV BACKGROUND TEST %d ACCEPT, RETURN, %s NEGATIVE, $ %1.0lf\n",
+						patient->getGeneralState()->monthNum, testNum,
 						(infectedState == SimContext::HIV_INF_NEG) ? "TRUE" : "FALSE",
 						patient->getGeneralState()->costsDiscounted);
 				}
@@ -492,8 +502,8 @@ void HIVTestingUpdater::performBackgroundScreeningUpdates() {
 		else {
 			// Output tracing if enabled
 			if (patient->getGeneralState()->tracingEnabled) {
-				tracer->printTrace(1, "**%d HIV BACKGROUND TEST ACCEPT, NON-RETURN, $ %1.0lf\n",
-					patient->getGeneralState()->monthNum, patient->getGeneralState()->costsDiscounted);
+				tracer->printTrace(1, "**%d HIV BACKGROUND TEST %d ACCEPT, NON-RETURN, $ %1.0lf\n",
+					patient->getGeneralState()->monthNum, testNum,patient->getGeneralState()->costsDiscounted);
 			}
 		}
 	}

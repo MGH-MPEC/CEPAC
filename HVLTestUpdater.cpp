@@ -280,7 +280,6 @@ void HVLTestUpdater::performMonthlyUpdates() {
 		if (!patient->getARTState()->hasTakenART) {
 			/** - If Patient has not yet begun ART, use CD4 threshold to determine testing interval */
 			if (patient->getPedsState()->ageCategoryPediatrics == SimContext::PEDS_AGE_ADULT) {
-				//TODO confirm what default should be. For now, using first interval as a placeholder instead of -1, because that's the most likely junk value used without checks and using -1 means if CD4 tests are disabled, so are HVL tests. 
 				if (patient->getMonitoringState()->hasObservedCD4){
 					if(patient->getMonitoringState()->currObservedCD4 > simContext->getTreatmentInputs()->testingIntervalCD4Threshold) {
 						testingInterval = simContext->getTreatmentInputs()->HVLTestingIntervalPreARTHighCD4;
@@ -288,9 +287,6 @@ void HVLTestUpdater::performMonthlyUpdates() {
 					else {
 						testingInterval = simContext->getTreatmentInputs()->HVLTestingIntervalPreARTLowCD4;
 					}
-				}
-				else{
-					testingInterval = simContext->getTreatmentInputs()->HVLTestingIntervalPreARTLowCD4;
 				}
 			}
 			else if (patient->getPedsState()->ageCategoryPediatrics == SimContext::PEDS_AGE_LATE) {

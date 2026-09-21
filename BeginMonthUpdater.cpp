@@ -236,7 +236,7 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 				if (patient->getGeneralState()->hasRiskFactor[i]) {
 					tracer->printTrace(1, "  init prevalent Risk Factors: %s\n", SimContext::RISK_FACT_STRS[i]);
 				}
-			}
+			}	
 
 			if (simContext->getTBInputs()->enableTB){
 				tracer->printTrace(1, "  TB Init State: %s;\n",
@@ -253,7 +253,7 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 					
 					if(patient->getTBState()->observedHistActiveTBAtEntry){
 						tracer->printTrace(1, "  TB Treatment %d stopped %d m ago;\n", 
-							patient->getTBState()->mostRecentTreatNum, (-1 * patient->getTBState()->monthOfInitialTreatmentStop));
+							patient->getTBState()->mostRecentTreatNum, patient->getTBState()->monthsSinceInitTBTreatStopAtEntry);
 					}	
 				}
 			}

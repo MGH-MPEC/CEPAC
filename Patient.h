@@ -600,7 +600,8 @@ public:
 		bool hasTrueHistoryTB;
 		/** True if the patient enters the model in either the Previously Treated or Treatment Default TB state */
 		bool observedHistActiveTBAtEntry;
-
+		/** Number of months since initial treatment stopped if the patient entered the model in the Previously Treated or Treatment Default state - assumed to have had one round of treatmnent so far */
+		int monthsSinceInitTBTreatStopAtEntry;
 		/** An array storing current results of all TB tests in the current test chain*/
 		SimContext::TB_DIAG_STATUS testResults[SimContext::TB_DIAG_TEST_ORDER_NUM];
 		/** The index of the current TB test in the testing chain - not the number of the test itself */
@@ -658,7 +659,7 @@ public:
 		int monthOfTBPosDiagnosis;
 		/** True if the patient is on TB treatment*/
 		bool isOnTreatment;
-		/** True if the patient has ever completed treatment (empiric or not) - includes before model entry if started in Prev Treated or Treat Default states */
+		/** True if the patient has ever completed treatment (empiric or not)*/
 		bool everCompletedTreatmentOrEmpiric;
 		/** True if patient has ever received treatment or empiric - includes before model entry if initially in the Prev Treated or Treat Default States */
 		bool everOnTreatmentOrEmpiric;
@@ -682,9 +683,9 @@ public:
 		bool nextTreatmentIsRepeat;
 		/** An integer representing the month the patient started TB treatment*/
 		int monthOfTreatmentStart;
-		/** An integer representing the month patient most recently finished either regular or Empiric Treatment- can be negative if observedHistActiveTBAtEntry is true */
+		/** An integer representing the month patient most recently finished either regular or Empiric Treatment */
 		int monthOfTreatmentOrEmpiricStop;
-		/** An integer representing the month the patient finished initial TB treatment - can be negative if observedHistActiveTBAtEntry is true */
+		/** An integer representing the month the patient finished initial TB treatment*/
 		int monthOfInitialTreatmentStop;
 		/** An integer representing the time the patient has already been on the TB treatment */
 		int previousTreatmentDuration;

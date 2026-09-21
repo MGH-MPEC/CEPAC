@@ -333,6 +333,14 @@ void RunStats::initHIVScreening() {
 	hivScreening.monthsToLinkageAverage = 0;
 	hivScreening.monthsToLinkageSumSquares = 0;
 	hivScreening.monthsToLinkageStdDev = 0;
+	hivScreening.LMsToDetectionPrevalentSum = 0;
+	hivScreening.LMsToDetectionPrevalentAverage = 0;
+	hivScreening.LMsToDetectionPrevalentSumSquares = 0;
+	hivScreening.LMsToDetectionPrevalentStdDev = 0;
+	hivScreening.LMsToLinkageSum = 0;
+	hivScreening.LMsToLinkageAverage = 0;
+	hivScreening.LMsToLinkageSumSquares = 0;
+	hivScreening.LMsToLinkageStdDev = 0;
 	hivScreening.ageMonthsAtDetectionPrevalentSum = 0;
 	hivScreening.ageMonthsAtDetectionPrevalentAverage = 0;
 	hivScreening.ageMonthsAtDetectionPrevalentSumSquares = 0;
@@ -351,6 +359,11 @@ void RunStats::initHIVScreening() {
 		hivScreening.numDetectedPrevalentMeans[i] = 0;
 		hivScreening.numDetectedIncidentMeans[i] = 0;
 		hivScreening.numLinkedMeans[i] = 0;
+		for(int j = 0; j < SimContext::SCREENING_PERIODS_NUM; j++){
+			hivScreening.numDetectedPrevalentMeansByTime[i][j] = 0;
+			hivScreening.numDetectedIncidentMeansByTime[i][j] = 0;
+			hivScreening.numLinkedMeansByTime[i][j] = 0;
+		}
 		hivScreening.monthsToLinkageSumMeans[i]=0;
 		hivScreening.monthsToLinkageAverageMeans[i]=0;
 		hivScreening.monthsToLinkageSumSquaresMeans[i]=0;
@@ -469,6 +482,10 @@ void RunStats::initInitialDistributions() {
 	}
 	initialDistributions.sumInitialAgeMonths = 0;
 	initialDistributions.averageInitialAgeMonths = 0;
+	initialDistributions.highestInitialAgeMonths = DBL_MIN;
+	initialDistributions.lowestInitialAgeMonths = DBL_MAX;
+	initialDistributions.ageMonthsSumSquares = 0;
+	initialDistributions.initialAgeMonthsStdDev = 0;
 	initialDistributions.numMalePatients = 0;
 	initialDistributions.numFemalePatients = 0;
 	for (int i = 0; i < SimContext::OI_NUM; i++) {
@@ -584,7 +601,6 @@ void RunStats::initDeathStats() {
 	for(int i = 0; i < SimContext::PEDS_CD4_AGE_CAT_NUM; i++){
 		deathStats.numARTToxDeathsCD4Metric[i] = 0;
 	}
-
 	for (int i = 0; i < SimContext::DTH_NUM_CAUSES; i++) {
 		deathStats.numDeathsHIVPosType[i] = 0;
 		deathStats.numDeathsType[i] = 0;
@@ -592,15 +608,18 @@ void RunStats::initDeathStats() {
             deathStats.numDeathsTypeAge[i][j] = 0;
         }
 	}
-
 	for (int i = 0; i < SimContext::CD4_NUM_STRATA; i++) {
 		deathStats.numDeathsCD4[i] = 0;
+	}
+	for (int i = 0; i < SimContext::HVL_NUM_STRATA; i++) {
+		deathStats.numDeathsHVL[i] = 0;
+	}
+	for (int i = 0; i < SimContext::CD4_NUM_STRATA; i++) {
 		for (int j = 0; j < SimContext::DTH_NUM_CAUSES; j++) {
 			deathStats.numDeathsCD4Type[i][j] = 0;
 		}
 	}
 	for (int i = 0; i < SimContext::HVL_NUM_STRATA; i++) {
-		deathStats.numDeathsHVL[i] = 0;
 		for (int j = 0; j < SimContext::CD4_NUM_STRATA; j++) {
 			deathStats.numDeathsHVLCD4[i][j] = 0;
 		}
@@ -771,6 +790,10 @@ void RunStats::initOverallCosts() {
 	overallCosts.costsDrugs = 0;
 	overallCosts.costsInterventionStartup=0;
 	overallCosts.costsInterventionMonthly=0;
+	overallCosts.costsRTCInterventions = 0;
+	for(int i = 0; i < SimContext::RTC_INTV_NUM_PERIODS; i++){
+		overallCosts.costsRTCByTIme[i] = 0;
+	}
 	overallCosts.costsToxicity = 0;
 
 	overallCosts.costsDrugsDiscounted = 0;
@@ -853,6 +876,9 @@ void RunStats::initLTFUStats() {
 	ltfuStats.numDeathsWhileLost = 0;
 	ltfuStats.numLostToFollowUp = 0;
 	ltfuStats.numReturnToCare = 0;
+	for(int i = 0; i < SimContext::RTC_INTV_NUM_PERIODS; i++){
+		ltfuStats.numReturnToCareByTime[i] = 0;
+	}
 	for (int i = 0; i < SimContext::CD4_NUM_STRATA; i++) {
 		ltfuStats.numLostToFollowUpCD4[i] = 0;
 		ltfuStats.numReturnToCareCD4[i] = 0;
@@ -1166,12 +1192,8 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 	}		
 
 	for (int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++){
-		currTime->numOnTBTreatmentTotal[i] = 0;
-		currTime->numOnEmpiricTBTreatmentTotal[i] = 0;
-		for (int j = 0; j < SimContext::TB_NUM_STATES; j++){
-			currTime->numOnTBTreatmentByState[j][i] = 0;
-			currTime->numOnEmpiricTBTreatmentByState[j][i] = 0;
-		}
+		currTime->numOnTBTreatment[i] = 0;
+		currTime->numOnEmpiricTBTreatment[i] = 0;
 	}
 
 	for (int i = 0; i < SimContext::TB_NUM_STRAINS; i++)
@@ -1827,6 +1849,10 @@ void RunStats::finalizeHIVScreening() {
 	if (hivScreening.numAtDetectionPrevalent > 0) {
 		hivScreening.monthsToDetectionPrevalentAverage = hivScreening.monthsToDetectionPrevalentSum / hivScreening.numAtDetectionPrevalent;
 		hivScreening.monthsToDetectionPrevalentStdDev = sqrt(hivScreening.monthsToDetectionPrevalentSumSquares / hivScreening.numAtDetectionPrevalent - hivScreening.monthsToDetectionPrevalentAverage * hivScreening.monthsToDetectionPrevalentAverage);
+
+		hivScreening.LMsToDetectionPrevalentAverage = hivScreening.LMsToDetectionPrevalentSum / hivScreening.numAtDetectionPrevalent;
+		hivScreening.LMsToDetectionPrevalentStdDev = sqrt(hivScreening.LMsToDetectionPrevalentSumSquares / hivScreening.numAtDetectionPrevalent - hivScreening.LMsToDetectionPrevalentAverage * hivScreening.LMsToDetectionPrevalentAverage);
+
 		hivScreening.ageMonthsAtDetectionPrevalentAverage = hivScreening.ageMonthsAtDetectionPrevalentSum / hivScreening.numAtDetectionPrevalent;
 		hivScreening.ageMonthsAtDetectionPrevalentStdDev = sqrt(hivScreening.ageMonthsAtDetectionPrevalentSumSquares / hivScreening.numAtDetectionPrevalent - hivScreening.ageMonthsAtDetectionPrevalentAverage * hivScreening.ageMonthsAtDetectionPrevalentAverage);
 	}
@@ -1841,6 +1867,10 @@ void RunStats::finalizeHIVScreening() {
 	if (hivScreening.numAtLinkage > 0){
 		hivScreening.monthsToLinkageAverage = hivScreening.monthsToLinkageSum / hivScreening.numAtLinkage;
 		hivScreening.monthsToLinkageStdDev = sqrt(hivScreening.monthsToLinkageSumSquares / hivScreening.numAtLinkage - hivScreening.monthsToLinkageAverage*hivScreening.monthsToLinkageAverage);
+
+		hivScreening.LMsToLinkageAverage = hivScreening.LMsToLinkageSum / hivScreening.numAtLinkage;
+		hivScreening.LMsToLinkageStdDev = sqrt(hivScreening.LMsToLinkageSumSquares / hivScreening.numAtLinkage - hivScreening.LMsToLinkageAverage*hivScreening.LMsToLinkageAverage);
+
 		hivScreening.ageMonthsAtLinkageAverage = hivScreening.ageMonthsAtLinkageSum / hivScreening.numAtLinkage;
 		hivScreening.ageMonthsAtLinkageStdDev = sqrt(hivScreening.ageMonthsAtLinkageSumSquares / hivScreening.numAtLinkage - hivScreening.ageMonthsAtLinkageAverage * hivScreening.ageMonthsAtLinkageAverage);
 	}
@@ -1957,8 +1987,10 @@ void RunStats::finalizeSurvivalStats() {
 /** \brief finalizeInitialDistributions calculates aggregate statistics for the InitialDistributions object */
 void RunStats::finalizeInitialDistributions() {
 	/** Finalize initial distribution stats */
-	if (popSummary.numCohortsHIVPositive > 0)
+	if (popSummary.numCohortsHIVPositive > 0){
 		initialDistributions.averageInitialAgeMonths = initialDistributions.sumInitialAgeMonths / popSummary.numCohortsHIVPositive;
+		initialDistributions.initialAgeMonthsStdDev = sqrt(initialDistributions.ageMonthsSumSquares / popSummary.numCohortsHIVPositive - initialDistributions.averageInitialAgeMonths * initialDistributions.averageInitialAgeMonths);
+	}
 } /* end finalizeInitialDistributions */
 
 /** \brief finalizeCHRMsStats calculates aggregate statistics for the CHRMsStats object */
@@ -2513,6 +2545,8 @@ void RunStats::writePopulationSummary() {
 	fprintf(statsFile, "%s)\n[Program version %s, build %s]", popSummary.runTime.c_str(),
 		CepacUtil::CEPAC_VERSION_STRING, CepacUtil::CEPAC_EXECUTABLE_COMPILED_DATE);
 
+
+
 	//Print out costs and LMs for multiple discount factors
 	if (simContext->getRunSpecsInputs()->enableMultipleDiscountRates){
 		for (i = 0; i < simContext->NUM_DISCOUNT_RATES; i++){
@@ -2610,7 +2644,7 @@ void RunStats::writeHIVScreening() {
 
 	fprintf(statsFile, "\n\t\tFalse Positive\tFalse Positive Linked");
 	fprintf(statsFile, "\n\tLife Months\t%1.0lf\t%1.0lf", hivScreening.LMsFalsePositive, hivScreening.LMsFalsePositiveLinked);
-	
+
 	fprintf(statsFile, "\n\t");
 	for (i = 0; i < SimContext::HIV_EXT_INF_NUM; ++i)
 		fprintf(statsFile, "\t%s", SimContext::HIV_EXT_INF_STRS[(i+1)%SimContext::HIV_EXT_INF_NUM ]);
@@ -2662,6 +2696,7 @@ void RunStats::writeHIVScreening() {
 	}
 	fprintf(statsFile, "\n\t\tMean\tSD");
 	fprintf(statsFile, "\n\tMths from model start to det (Preval):\t%1.2lf\t%1.2lf", hivScreening.monthsToDetectionPrevalentAverage, hivScreening.monthsToDetectionPrevalentStdDev);
+	fprintf(statsFile, "\n\tLMs at det (Preval):\t%1.2lf\t%1.2lf", hivScreening.LMsToDetectionPrevalentAverage, hivScreening.LMsToDetectionPrevalentStdDev);
 	fprintf(statsFile, "\n\tAge in mths at det (Preval):\t%1.2lf\t%1.2lf",
 		hivScreening.ageMonthsAtDetectionPrevalentAverage, hivScreening.ageMonthsAtDetectionPrevalentStdDev);
 
@@ -2756,6 +2791,7 @@ void RunStats::writeHIVScreening() {
 	}
 	fprintf(statsFile, "\n\t\tMean\tSD");
 	fprintf(statsFile, "\n\tMths from model start to linkage:\t%1.2lf\t%1.2lf", hivScreening.monthsToLinkageAverage, hivScreening.monthsToLinkageStdDev);
+	fprintf(statsFile, "\n\tLMs at linkage:\t%1.2lf\t%1.2lf", hivScreening.LMsToLinkageAverage, hivScreening.LMsToLinkageStdDev);
 	fprintf(statsFile, "\n\tAge in mths at linkage:\t%1.2lf\t%1.2lf",
 		hivScreening.ageMonthsAtLinkageAverage, hivScreening.ageMonthsAtLinkageStdDev);
 
@@ -2781,6 +2817,35 @@ void RunStats::writeHIVScreening() {
 	fprintf(statsFile,"\n\tSD(mo to linkage):");
 	for (i = 0 ; i < SimContext::HIV_DET_NUM; i++)
 		fprintf(statsFile,"\t%1.2lf", hivScreening.monthsToLinkageStdDevMeans[i]);
+
+	fprintf(statsFile, "\n\tMethod of Detection (Preval) by Screening Period:");
+	fprintf(statsFile, "\n\t");
+	for (i = 0; i < SimContext::HIV_DET_NUM; ++i)
+		fprintf(statsFile, "\t%s", SimContext::HIV_DET_STRS[i]);
+	for(j = 0; j < SimContext::SCREENING_PERIODS_NUM; j++){	
+		fprintf(statsFile, "\n\tPeriod %d",j);
+		for (i = 0; i < SimContext::HIV_DET_NUM; ++i)
+			fprintf(statsFile, "\t%lu", hivScreening.numDetectedPrevalentMeansByTime[i][j]);
+
+	}	
+	fprintf(statsFile, "\n\tMethod of Detection (Incid) by Screening Period:");
+	fprintf(statsFile, "\n\t");
+	for (i = 0; i < SimContext::HIV_DET_NUM; ++i)
+		fprintf(statsFile, "\t%s", SimContext::HIV_DET_STRS[i]);
+	for(j = 0; j < SimContext::SCREENING_PERIODS_NUM; j++){		
+		fprintf(statsFile, "\n\tPeriod %d",j);
+		for (i = 0; i < SimContext::HIV_DET_NUM; ++i)
+			fprintf(statsFile, "\t%lu", hivScreening.numDetectedIncidentMeansByTime[i][j]);
+	}	
+	fprintf(statsFile,"\n\tMethod of Linkage by Screening Period:");
+	fprintf(statsFile, "\n\t");
+	for (i = 0; i < SimContext::HIV_DET_NUM; ++i)
+		fprintf(statsFile, "\t%s", SimContext::HIV_DET_STRS[i]);
+	for(j = 0; j < SimContext::SCREENING_PERIODS_NUM; j++){		
+		fprintf(statsFile, "\n\tPeriod %d",j);
+		for (i = 0; i < SimContext::HIV_DET_NUM; i++)
+		fprintf(statsFile, "\t%lu", hivScreening.numLinkedMeansByTime[i][j]);
+	}
 
 	fprintf(statsFile, "\n\t");
 	for (i = 0; i < SimContext::OI_NUM; ++i)
@@ -3014,8 +3079,8 @@ void RunStats::writeInitialDistributions() {
 		initialDistributions.numPatientsHVLLevel[SimContext::HVL_VLO],
 		initialDistributions.numPatientsHVLSetpointLevel[SimContext::HVL_VLO] );
 
-	fprintf(statsFile,"\n\tAvg Init Age(Mths): \t%1.0lf \n\tMale Patients: \t%1ld \t\tFemale Patients: \t%1ld\n\t",
-		initialDistributions.averageInitialAgeMonths,
+	fprintf(statsFile,"\n\tAvg Init Age(Mths): \t%1.2lf \t\tInit Age SD(Mths): \t%1.2lf \t\tInit Age Min(Mths): \t%1.0lf \t\tInit Age Max(Mths): \t%1.0lf\n\tMale Patients: \t%1ld \t\tFemale Patients: \t%1ld\n\t",
+		initialDistributions.averageInitialAgeMonths, initialDistributions.initialAgeMonthsStdDev, initialDistributions.lowestInitialAgeMonths, initialDistributions.highestInitialAgeMonths,
 		initialDistributions.numMalePatients, initialDistributions.numFemalePatients);
 	for (i = 0; i < SimContext::OI_NUM; ++i)
 		fprintf(statsFile," \t%s", SimContext::OI_STRS[i]);
@@ -3660,6 +3725,16 @@ void RunStats::writeOverallCosts() {
 	fprintf(statsFile, "\n\t\tStartup\tMonthly");
 	fprintf(statsFile, "\n\tIntervention Costs:\t%1.0lf\t%1.0lf",
 		overallCosts.costsInterventionStartup, overallCosts.costsInterventionMonthly);
+	fprintf(statsFile, "\n\t");
+	for(j = 0; j < SimContext::RTC_INTV_NUM_PERIODS; j++){
+		fprintf(statsFile, "\tPeriod %d", j);
+	}
+	fprintf(statsFile, "\tTotal");
+	fprintf(statsFile, "\n\tRTC Costs:");
+	for(j = 0; j < SimContext::RTC_INTV_NUM_PERIODS; j++){
+		fprintf(statsFile, "\t%1.0lf",overallCosts.costsRTCByTIme[j]);
+	}
+	fprintf(statsFile, "\t%1.0lf",overallCosts.costsRTCInterventions);
 
 	if (simContext->getPedsInputs()->enablePediatricsModel && simContext->getEIDInputs()->enableHIVTestingEID){
         fprintf(statsFile, "\n\t\tTests\tMisc");
@@ -3904,17 +3979,25 @@ void RunStats::writeLTFUStats() {
 
 	for (i = SimContext::CD4_NUM_STRATA - 1; i >= 0; --i)
 		fprintf(statsFile,"\t%s", SimContext::CD4_STRATA_STRS[i]);
-    fprintf(statsFile,"\tTotal");
+    fprintf(statsFile,"\tTotal\t\tRTC Intervention Outcomes");
     fprintf(statsFile,"\n\tTotal LTFU by CD4");
 	for (i = SimContext::CD4_NUM_STRATA - 1; i >= 0; --i) {
 	    fprintf(statsFile," \t%d", ltfuStats.numLostToFollowUpCD4[i]);
 	}
 	fprintf(statsFile,"\t%d", ltfuStats.numLostToFollowUp);
+	fprintf(statsFile,"\t\t");
+	for(i = 0; i < SimContext::RTC_INTV_NUM_PERIODS; i++){
+		fprintf(statsFile,"\tPeriod %d",i);
+	}
     fprintf(statsFile,"\n\tTotal RTC by CD4");
 	for (i = SimContext::CD4_NUM_STRATA - 1; i >= 0; --i) {
 	    fprintf(statsFile," \t%d", ltfuStats.numReturnToCareCD4[i]);
 	}
 	fprintf(statsFile,"\t%d", ltfuStats.numReturnToCare);
+	fprintf(statsFile, "\t\tTotal RTC by Time");
+	for(i = 0; i < SimContext::RTC_INTV_NUM_PERIODS; i++){
+		fprintf(statsFile,"\t%d",ltfuStats.numReturnToCareByTime[i]);
+	}
     fprintf(statsFile,"\n\tTotal Deaths while Lost by CD4");
 	for (i = SimContext::CD4_NUM_STRATA - 1; i >= 0; --i) {
 	    fprintf(statsFile," \t%d", ltfuStats.numDeathsWhileLostCD4[i]);
@@ -4782,33 +4865,16 @@ void RunStats::writeTimeSummaries() {
 					fprintf(statsFile, "\t%lu", currTime->numCompletedTBProph[k][j]);
 			}		
 
+			fprintf(statsFile,"\n\t");
+			for (j = 0; j < SimContext::TB_NUM_TREATMENTS; j++)
+				fprintf(statsFile, "\tTreatment %d", j);
 			fprintf(statsFile,"\n\tNum On TB Treatment");
-			fprintf(statsFile,"\n\t");
 			for (j = 0; j < SimContext::TB_NUM_TREATMENTS; j++)
-				fprintf(statsFile, "\tTreatment %d", j);
-			for(int i = 0; i < SimContext::TB_NUM_STATES; i++){
-				fprintf(statsFile,"\n\t%s", SimContext::TB_STATE_STRS[i]);
-				for (j = 0; j < SimContext::TB_NUM_TREATMENTS; j++){
-					fprintf(statsFile, "\t%lu", currTime->numOnTBTreatmentByState[i][j]);
-				}
-			}	
-			fprintf(statsFile, "\n\tTotal");	
-			for (j = 0; j < SimContext::TB_NUM_TREATMENTS; j++)
-				fprintf(statsFile, "\t%lu", currTime->numOnTBTreatmentTotal[j]);
+				fprintf(statsFile, "\t%lu", currTime->numOnTBTreatment[j]);
 			fprintf(statsFile,"\n\tNum On Empiric TB Treatment");
-			fprintf(statsFile,"\n\t");
 			for (j = 0; j < SimContext::TB_NUM_TREATMENTS; j++)
-				fprintf(statsFile, "\tTreatment %d", j);
+				fprintf(statsFile, "\t%lu", currTime->numOnEmpiricTBTreatment[j]);
 
-			for(int i = 0; i < SimContext::TB_NUM_STATES; i++){
-				fprintf(statsFile,"\n\t%s", SimContext::TB_STATE_STRS[i]);
-				for (j = 0; j < SimContext::TB_NUM_TREATMENTS; j++){
-					fprintf(statsFile, "\t%lu", currTime->numOnEmpiricTBTreatmentByState[i][j]);
-				}
-			}	
-			fprintf(statsFile,"\n\tTotal");
-			for (j = 0; j < SimContext::TB_NUM_TREATMENTS; j++)
-				fprintf(statsFile, "\t%lu", currTime->numOnEmpiricTBTreatmentTotal[j]);
 			fprintf(statsFile,"\n\t");
 			for (j = 0; j < SimContext::TB_NUM_STRAINS; j++)
 				fprintf(statsFile, "\t%s", SimContext::TB_STRAIN_STRS[j]);
@@ -4968,13 +5034,28 @@ void RunStats::writeTimeSummaries() {
 			fprintf(statsFile,"\n\tTB Deaths (All)");
 			fprintf(statsFile, "\t%lu", currTime->numDeathsTB);
 
-			fprintf(statsFile,"\n\t\tPulm TB Deaths\tExtrapulm TB Deaths\tTB Deaths While TB LTFU");
+			fprintf(statsFile,"\n\tTB Deaths (Pulm)");
 			fprintf(statsFile, "\n\tHIV Negative");
-			fprintf(statsFile, "\t%lu\t%lu\t%lu", 
-				currTime->numDeathsTBPulmHIVNegative,currTime->numDeathsTBExtraPulmHIVNegative, currTime->numDeathsTBLTFUHIVNegative);
+			fprintf(statsFile, "\t%lu", currTime->numDeathsTBPulmHIVNegative);
 			for (k = 0; k < SimContext::CD4_NUM_STRATA; k++){
 				fprintf(statsFile, "\n\t%s", SimContext::CD4_STRATA_STRS[k]);
-				fprintf(statsFile, "\t%lu\t%lu\t%lu", currTime->numDeathsTBPulmHIVPositive[k], currTime->numDeathsTBExtraPulmHIVPositive[k], currTime->numDeathsTBLTFUHIVPositive[k]);
+				fprintf(statsFile, "\t%lu", currTime->numDeathsTBPulmHIVPositive[k]);
+			}
+
+			fprintf(statsFile,"\n\tTB Deaths (Extrapulm)");
+			fprintf(statsFile, "\n\tHIV Negative");
+			fprintf(statsFile, "\t%lu", currTime->numDeathsTBExtraPulmHIVNegative);
+			for (k = 0; k < SimContext::CD4_NUM_STRATA; k++){
+				fprintf(statsFile, "\n\t%s", SimContext::CD4_STRATA_STRS[k]);
+				fprintf(statsFile, "\t%lu", currTime->numDeathsTBExtraPulmHIVPositive[k]);
+			}
+
+			fprintf(statsFile,"\n\tTB Deaths While TB LTFU");
+			fprintf(statsFile, "\n\tHIV Negative");
+			fprintf(statsFile, "\t%lu", currTime->numDeathsTBLTFUHIVNegative);
+			for (k = 0; k < SimContext::CD4_NUM_STRATA; k++){
+				fprintf(statsFile, "\n\t%s", SimContext::CD4_STRATA_STRS[k]);
+				fprintf(statsFile, "\t%lu", currTime->numDeathsTBLTFUHIVPositive[k]);
 			}
 
 			fprintf(statsFile,"\n\tAll Cause Deaths while on failed TB Treatment");

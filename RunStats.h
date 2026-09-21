@@ -352,6 +352,23 @@ public:
 		double monthsToLinkageSumSquaresMeans[SimContext::HIV_DET_NUM];
 		double monthsToLinkageStdDevMeans[SimContext::HIV_DET_NUM];
 
+		/** Total number of life months spent undetected for prevalent HIV cases who get detected */
+		double LMsToDetectionPrevalentSum;
+		/** Average number of life months to detection for prevalent HIV cases who get detected */
+		double LMsToDetectionPrevalentAverage;
+		/** Sum of squares of the number of life months spent undetected for prevalent HIV cases who get detected (for calculating standard deviation) */
+		double LMsToDetectionPrevalentSumSquares;
+		/** Standard deviation of the number of life months to detection for prevalent cases who get detected */
+		double LMsToDetectionPrevalentStdDev;
+		/** Total number of life months spent unlinked for prevalent HIV cases who link to care */
+		double LMsToLinkageSum;
+		/** Average number of life months to linkage for prevalent HIV cases who link to care */
+		double LMsToLinkageAverage;
+		/** Sum of squares of the number of life months spent unlinked for prevalent HIV cases who link to care (for calculating standard deviation) */
+		double LMsToLinkageSumSquares;
+		/** Standard deviation of the number of life months to linkage for prevalent cases who link to care */
+		double LMsToLinkageStdDev;
+
 		// age months at time of detection for incident and prevalent cases
 		/** Total age months at time of detection for prevalent cases*/
 		double ageMonthsAtDetectionPrevalentSum;
@@ -388,6 +405,12 @@ public:
 		int numDetectedIncidentMeans[SimContext::HIV_DET_NUM];
 		/** Number of linked cases stratified by link method */
 		int numLinkedMeans[SimContext::HIV_DET_NUM];
+		/** Number of detected prevalent patients stratified by detection method and screening time period */
+		int numDetectedPrevalentMeansByTime[SimContext::HIV_DET_NUM][SimContext::SCREENING_PERIODS_NUM];
+		/** Number of detected incident patients stratified by detection method and screening time period */
+		int numDetectedIncidentMeansByTime[SimContext::HIV_DET_NUM][SimContext::SCREENING_PERIODS_NUM];
+		/** Number of linked cases stratified by link method and screening time period*/
+		int numLinkedMeansByTime[SimContext::HIV_DET_NUM][SimContext::SCREENING_PERIODS_NUM];
 		/** Number of OI detected patients stratified by type of OI leading to detection */
 		int numDetectedByOIs[SimContext::OI_NUM];
 		/** Number of patients detected by OI who were previously detected by one of the methods, strat by OI */
@@ -553,8 +576,16 @@ public:
 		// Age and gender statistics
 		/** Total initial age (in months) - HIV+ only; if a patient starts HIV-negative their age at time of infection is added */
 		double sumInitialAgeMonths;
+		/** Sum of squares of initial age months*/
+		double ageMonthsSumSquares;
 		/** Average initial age in months - HIV+ only; if they start the model HIV-negative this is their age at the time of infection */
 		double averageInitialAgeMonths;
+		/** Lowest age in months that was generated*/
+		double lowestInitialAgeMonths;
+		/** Highest age in months that was generated*/
+		double highestInitialAgeMonths;
+		/** Standard deviation of initial age in months*/
+		double initialAgeMonthsStdDev;
 		/** Total number of male patients */
 		int numMalePatients;
 		/** Total number of female patients */
@@ -919,6 +950,10 @@ public:
 		/**costs due to adherence interventions*/
 		double costsInterventionStartup;
 		double costsInterventionMonthly;
+		/** costs related to RTC interventions */
+		double costsRTCInterventions;
+		double costsRTCByTIme[SimContext::RTC_INTV_NUM_PERIODS];
+
 		/** Costs due to toxicity*/
 		double costsToxicity;
 		double costsToxicityDiscounted;
@@ -1004,6 +1039,8 @@ public:
 		int numLostToFollowUpCD4[SimContext::CD4_NUM_STRATA];
 		/** Total number of RTC occurrences */
 		int numReturnToCare;
+		/** Total RTC occurrences stratified by RTC intervention period */
+		int numReturnToCareByTime[SimContext::RTC_INTV_NUM_PERIODS];
 		/** Total number of RTC occurrences stratified by CD4*/
 		int numReturnToCareCD4[SimContext::CD4_NUM_STRATA];
 		/** Total number of deaths occurring while lost from care stratified by CD4*/
@@ -1415,14 +1452,10 @@ public:
 		int numTBProphMinorTox[SimContext::TB_NUM_PROPHS];
 		/** number who had major toxicity on each TB proph line this month */
 		int numTBProphMajorTox[SimContext::TB_NUM_PROPHS];
-		/** number on TB Treatment by true TB state and treat line*/
-		int numOnTBTreatmentByState[SimContext::TB_NUM_STATES][SimContext::TB_NUM_TREATMENTS];
-		/** number on Empiric Tb Treatment by true TB state and treat line*/
-		int numOnEmpiricTBTreatmentByState[SimContext::TB_NUM_STATES][SimContext::TB_NUM_TREATMENTS];
 		/** number on TB Treatment by treat line*/
-		int numOnTBTreatmentTotal[SimContext::TB_NUM_TREATMENTS];
+		int numOnTBTreatment[SimContext::TB_NUM_TREATMENTS];
 		/** number on Empiric Tb Treatment by treat line*/
-		int numOnEmpiricTBTreatmentTotal[SimContext::TB_NUM_TREATMENTS];
+		int numOnEmpiricTBTreatment[SimContext::TB_NUM_TREATMENTS];
 		/** number infected with TB stratified by TB Strain*/
 		int numTBStrain[SimContext::TB_NUM_STRAINS];
 		/** number hiv + with TB tracker stratified by tracker and cd4 */

@@ -89,33 +89,30 @@ void TBDiseaseUpdater::performInitialUpdates() {
 /** \brief performMonthlyUpdates perform all of the state and statistics updates for a simulated month
  *
  * Depending on Patient's current true TB disease state, call one of the following
- * 	- TBDiseaseUpdater::rollForInfection()
- *  - TBDiseaseUpdater::rollForTBActivation()
- *  - TBDiseaseUpdater::rollForTBSelfCure()
+ * 	- TBDiseaseUpdater::performUninfectedTBUpdates()
+ *  - TBDiseaseUpdater::performLatentTBUpdates()
+ *  - TBDiseaseUpdater::performActivePulmTBUpdates()
+ *  - TBDiseaseUpdater::performActiveExtraPulmTBUpdates()
+ *  - TBDiseaseUpdater::performTreatDefaultTBUpdates()
+ *  - TBDiseaseUpdater::performPrevTreatTBUpdates()
  **/
 void TBDiseaseUpdater::performMonthlyUpdates() {
 	if (!simContext->getTBInputs()->enableTB)
 		return;
-	// Roll for infection/reinfection if in the Uninfected, Latent, Previously Treated, or Treatment Default TB state
-	if (patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_ACTIVE_PULM && patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_ACTIVE_EXTRAPULM){
-		rollForInfection(patient->getTBState()->currTrueTBDiseaseState);
-	}
-	// Roll for relapse if in the Previously Treated or Treatment Default TB state (i.e., if they started the month in those states and didn't just get reinfected)
-	if (patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_PREV_TREATED ||
-		patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_TREAT_DEFAULT){
-		// patients who experienced self-cure have strong immune systems and will not relapse
-		if(!patient->getTBState()->isSelfCured){
-			rollForRelapse(patient->getTBState()->currTrueTBDiseaseState);
-		}
-	}
-	// Roll for activation if in the Latent TB state
+
+	if (patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_UNINFECTED)
+		performUninfectedTBUpdates();
+	if (patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_PREV_TREATED)
+		performPrevTreatTBUpdates();
+	if (patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_TREAT_DEFAULT)
+		performTreatDefaultTBUpdates();
 	if (patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_LATENT)
-		rollForTBActivation();
-	// Roll for TB self-cure if in one of the Active TB states 
-	if (patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_PULM || patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_EXTRAPULM){
-		rollForTBSelfCure();
-	}	
-	// Roll for TB symptoms if it is past Momth 0 
+		performLatentTBUpdates();
+	if (patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_PULM)
+		performActivePulmTBUpdates();
+	if (patient->getTBState()->currTrueTBDiseaseState == SimContext::TB_STATE_ACTIVE_EXTRAPULM)
+		performActiveExtraPulmTBUpdates();
+
 	if(patient->getGeneralState()->monthNum != 0)
 		rollForTBSymptoms();
 	//Add mortality risk for death from active TB, modified by treatment success or failure where applicable
@@ -185,8 +182,18 @@ void TBDiseaseUpdater::performMonthlyUpdates() {
 }
  /* end performMonthlyUpdates */			
 
-/** \brief rollForTBActivation determines if TB reactivates or a reinfection occurs from the latent state */
-void TBDiseaseUpdater::rollForTBActivation() {
+/** \brief performUninfectedTBUpdates determines if a first TB infection occurs from the no history state*/
+void TBDiseaseUpdater::performUninfectedTBUpdates() {
+	//Roll for TB infection, or reinfection if they previously had Latent TB which was treated with prophylaxis before it activated
+	rollForInfection(SimContext::TB_STATE_UNINFECTED);
+} /* end performUninfectedTBUpdates */
+
+/** \brief performLatentTBUpdates determines if TB reactivates or a reinfection occurs from the latent state */
+void TBDiseaseUpdater::performLatentTBUpdates() {
+	//Roll for TB reinfection
+	rollForInfection(SimContext::TB_STATE_LATENT);
+	//If a patient with Latent TB gets reinfected, their TB state will still be Latent, but they may have a different TB drug resistance strain. They can be reinfected and have their TB activated in the same month
+
 	const SimContext::TBInputs *tbInputs = simContext->getTBInputs();
 
 	// Calculate probability of activation
@@ -259,9 +266,15 @@ void TBDiseaseUpdater::rollForTBActivation() {
 	else if (patient->getTBState()->hasStoppedTreatmentOrEmpiric){
 		int recentTreatNum = patient->getTBState()->mostRecentTreatNum;
 		if(patient->getGeneralState()->monthNum <=
-			patient->getTBState()->monthOfTreatmentOrEmpiricStop +
+			patient->getTBState()->monthOfTreatmentOrEmpiricStop+
 			tbInputs->TBTreatments[recentTreatNum].monthsOfEfficacyActivation[tbStrain]){
 				effectiveTreatNum = recentTreatNum;
+		}	
+	}
+	else if(patient->getTBState()->observedHistActiveTBAtEntry){
+		int recentTreatNum = patient->getTBState()->mostRecentTreatNum;
+		if(patient->getGeneralState()->monthNum + patient->getTBState()->monthsSinceInitTBTreatStopAtEntry <= tbInputs->TBTreatments[recentTreatNum].monthsOfEfficacyActivation[tbStrain]){
+			effectiveTreatNum = recentTreatNum;
 		}	
 	}
 
@@ -333,17 +346,54 @@ void TBDiseaseUpdater::rollForTBActivation() {
 				patient->getTBState()->currTrueTBTracker[SimContext::TB_TRACKER_SYMPTOMS]?"Yes":"No");
 		}
 	}
-} /* end rollForTBActivation */
+} /* end performLatentTBUpdates */
 
-/** \brief rollForTBSelfCure handles transitions from the active pulm tb state */
-void TBDiseaseUpdater::rollForTBSelfCure() {
+/** \brief performActivePulmTBUpdates handles transitions from the active pulm tb state */
+void TBDiseaseUpdater::performActivePulmTBUpdates() {
 	//roll for self-cure
 	if(simContext->getTBInputs()->enableSelfCure){
 		int monthsSinceAct = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTBStateChange;
 		if (monthsSinceAct == simContext->getTBInputs()->selfCureTime)
 			setTBSelfCure(true);
 	}
-} /* end rollForTBSelfCure */
+} /* end performActivePulmTBUpdates */
+
+/** \brief performActiveExtraPulmTBUpdates handles transitions from the active extra pulm TB state */
+void TBDiseaseUpdater::performActiveExtraPulmTBUpdates() {
+	//roll for self-cure
+	if(simContext->getTBInputs()->enableSelfCure){
+		int monthsSinceAct = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTBStateChange;
+		if (monthsSinceAct == simContext->getTBInputs()->selfCureTime)
+			setTBSelfCure(true);
+	}
+} /* end performActiveExtraPulmTBUpdates */
+
+/** \brief performPrevTreatTBUpdates handles transitions from the previously treated (successful) TB state */
+void TBDiseaseUpdater::performPrevTreatTBUpdates() {
+	//Roll for TB reinfection
+	rollForInfection(SimContext::TB_STATE_PREV_TREATED);
+	//If reinfected, TB state changes to Latent
+	if (patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_PREV_TREATED)
+		return;
+
+	// patients who experienced self-cure have strong immune systems and will not relapse
+	if(!patient->getTBState()->isSelfCured){
+		rollForRelapse(SimContext::TB_STATE_PREV_TREATED);
+	}	
+} /* end performPrevTreatTBUpdates */
+
+/** \brief performTreatDefaultTBUpdates handles transitions from the previously treated but defaulted TB state*/
+void TBDiseaseUpdater::performTreatDefaultTBUpdates() {
+	//Roll for TB reinfection
+	rollForInfection(SimContext::TB_STATE_TREAT_DEFAULT);
+	//If reinfected, TB state changes to Latent
+	if (patient->getTBState()->currTrueTBDiseaseState != SimContext::TB_STATE_TREAT_DEFAULT)
+		return;
+
+	rollForRelapse(SimContext::TB_STATE_TREAT_DEFAULT);
+} /* end performTreatDefaultTBUpdates */
+
+
 
 /** \brief rollForTBSymptoms checks to see if patients aquire TB symptoms that month and also clears TB symptoms from the previous month (active TB states do not clear symptoms
  */
@@ -476,6 +526,13 @@ void TBDiseaseUpdater::rollForInfection(SimContext::TB_STATE tbState) {
 			effectiveTreatNum = recentTreatNum;
 		}	
 	}
+	else if (patient->getTBState()->observedHistActiveTBAtEntry){
+		int recentTreatNum = patient->getTBState()->mostRecentTreatNum;
+		SimContext::TB_STRAIN tbStrain = patient->getTBState()->currTrueTBResistanceStrain;
+		if(patient->getGeneralState()->monthNum + patient->getTBState()->monthsSinceInitTBTreatStopAtEntry <= tbInputs->TBTreatments[recentTreatNum].monthsOfEfficacyReinfection[tbStrain]){
+			effectiveTreatNum = recentTreatNum;
+		}
+	}
 
 	if (effectiveTreatNum != SimContext::NOT_APPL) {
 		double efficacy;
@@ -566,9 +623,19 @@ void TBDiseaseUpdater::rollForRelapse(SimContext::TB_STATE tbState) {
 	float treatMult = 1.0;
 	if (patient->getTBState()->hasStoppedTreatmentOrEmpiric){
 		timeSinceTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentOrEmpiricStop;
-		timeSinceInitTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfInitialTreatmentStop;
+		
+		if(patient->getTBState()->observedHistActiveTBAtEntry){
+			timeSinceInitTreatment = patient->getTBState()->monthsSinceInitTBTreatStopAtEntry + patient->getGeneralState()->monthNum;
+		}
+		else{
+			timeSinceInitTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfInitialTreatmentStop;
+		}
 	}
-
+	// Since self-cures cannot relapse, if they have not stopped treatment since model start then they must have stopped treatment before model entry
+	else {
+		timeSinceInitTreatment = patient->getTBState()->monthsSinceInitTBTreatStopAtEntry + patient->getGeneralState()->monthNum;
+		timeSinceTreatment = timeSinceInitTreatment;
+	}
 	// Check whether they are within the duration for the treatment relapse rate multiplier
 	int treatNum = patient->getTBState()->mostRecentTreatNum;
 	if(timeSinceTreatment <= tbInputs->TBTreatments[treatNum].relapseMultDuration){

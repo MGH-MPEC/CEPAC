@@ -349,7 +349,7 @@ protected:
 	void stopEmpiricTBTreatment(bool isFinished = false, bool isCured = false);
 	/* transitionEmpiricToRealTreatment handles the change when patient links to TB care if they are on empiric TB treatment */
 	void transitionEmpiricToRealTreatment();
-	/* scheduleNextTBTreatment updates the patient's next scheduled TB treatment after events such as TB RTC and returning DST results */
+	/* scheduleNextTBTreatment updates the patient's next scheduled TB treatment and lag time to start */
 	void scheduleNextTBTreatment(int treatNum, int monthStart, bool isRepeat = false, int previousDuration = 0, bool hasResult = false);
 	/* unscheduleNextTBTreatment removes the next scheduled start of TB treatment */
 	void unscheduleNextTBTreatment();
@@ -460,6 +460,8 @@ protected:
 	void incrementCostsInterventionInit(double cost);
 	/* incrementCostsInterventionMonthly adds the monthly costs for starting an intervention */
 	void incrementCostsInterventionMonthly(double cost);
+	/* incrementCostsRTCMonthly adds the monthly RTC intervention cost */
+	void incrementCostsRTCMonthly(double cost);
 
 	/* incrementCostsProph adds a prophylaxis treatment cost to the patients total */
 	void incrementCostsProph(SimContext::OI_TYPE oiType, int prophNum, double cost);
