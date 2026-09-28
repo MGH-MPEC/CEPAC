@@ -135,10 +135,25 @@ protected:
 	/* scheduleHIVTest sets the month of the next HIV test */
 	void scheduleHIVTest(bool hasNext, int monthNum = 0);
 	/* scheduleCD4Test sets the month of the next CD4 test */
-	void scheduleCD4Test(bool hasNext, int monthNum = 0);
+	void scheduleCD4Test(bool scheduleNow = false);
 	/* scheduleHVLTest sets the month of the next HVL test */
-	void scheduleHVLTest(bool hasNext, int monthNum = 0);
-
+	void scheduleHVLTest(bool scheduleNow = false);
+    /* resetHadCD4Test resets flag for CD4 test having been performed in the present month */
+    void resetHadCD4Test();
+    /* resetHadHVLTest resets flag for HVL test having been performed in the present month */
+    void resetHadHVLTest();
+	/* performCD4Test handles offering the test and adding the pending test results to the queue of pending CD4 tests if accepted and returned to the clinic */
+	void performCD4Test(int testNum, bool checkForFailure);
+	/* returnPendingCD4Tests updates patient monitoring state and ART failure policy variables for CD4 tests returned in the current month */
+    void returnPendingCD4Tests(bool isClinicVisit);
+    /* performHVLTest handles offering the test and adding the pending test results to the queue of pending HVL tests if accepted and returned to the clinic*/
+	void performHVLTest(int testNum, bool checkForFailure);
+	/* returnPendingHVLTests updates patient monitoring state and ART failure policy variables for HVL tests returned in the current month */
+    void returnPendingHVLTests(bool isClinicVisit);
+    /* returnScheduledHVLFollowUp returns the assay number of any scheduled follow-up HVL tests, or -1 if no follow-up test is scheduled */
+    int returnScheduledHVLFollowUp();
+    /* clearCD4HVLPendingTests removes pending CD4 and HVL test results */
+    void clearCD4HVLPendingTests(bool onlyCD4 = false);
 	/* performEIDTest handles doing an eid base test or confirmatory test*/
 	void performEIDTest(int baseAssay, int testAssay, SimContext::EID_TEST_TYPE testType, SimContext::OI_TYPE triggeredByOI, bool isNonMaternal);
 	/* rollForEIDTestResult handles getting a result for eid tests*/
@@ -193,26 +208,24 @@ protected:
 	void setRiskFactor(int riskNum, bool hasRisk, bool isInitial = false);
 	/* setTransmRiskCategory sets the transmission risk category for the patient */
 	void setTransmRiskCategory(SimContext::TRANSM_RISK risk);
-	/* Sets the variable hadChanceCD4Test in patient monitoring state*/
-	void setChanceCD4Test(bool hadChance);
-	/* Sets the variable hadChanceHVLTest in patient monitoring state*/
-	void setChanceHVLTest(bool hadChance);
-	/* Sets whether the patient is able to get CD4 tests */
-	void setCD4TestingAvailable(bool isAvail);
-	/*Schedules the initial cd4 tests during clinic visit*/
-	void scheduleInitialCD4Test(int monthNum);
-	/*Schedules the initial HVL tests during clinic visit*/
-	void scheduleInitialHVLTest(int monthNum);
+	/* Sets whether the CD4 testing has been paused */
+	void setPauseCD4Testing(bool pause);
+    /* Sets whether the HVL testing has been paused */
+	void setPauseHVLTesting(bool pause);
+    /*  getTimeCatCD4HVLTesting returns the index of the time period to used for scheduling routine CD4/HVL tests */
+    int getTimeCatCD4HVLTesting(int careMonth);
+	/*getTimeCatClinicVisits returns the index of the time period to used for scheduling routine clinic visits */
+	int getTimeCatClinicVisits(int careMonth);
 	/* scheduleInitialClinicVisit sets the month of initial clinic visit, CD4 test, and HVL test */
 	void scheduleInitialClinicVisit(int monthOfVisit = SimContext::NOT_APPL);
 	/* scheduleRegularClinicVisit sets the month of the next regularly scheduled clinic visit */
-	void scheduleRegularClinicVisit(bool hasNext, int monthNum = 0,bool scheduleInitialCD4=true,bool scheduleInitialHVL=true);
+	void scheduleRegularClinicVisit(bool hasNext, int monthNum = 0);
 	/* scheduleEmergencyClinicVisit sets the month of the next emergency clinic visit */
-	void scheduleEmergencyClinicVisit(SimContext::EMERGENCY_TYPE emergencyType, int monthNum = 0,bool scheduleInitialCD4=true,bool scheduleInitialHVL=true);
-	/* resetCliniVisitState resets state keeping track of event since the last clinic visit */
+	void scheduleEmergencyClinicVisit(SimContext::EMERGENCY_TYPE emergencyType, int monthNum = 0);
+	/* resetClinicVisitState resets state keeping track of event since the last clinic visit */
 	void resetClinicVisitState(bool isInitial = false);
-	/* incrementNumClinicVisits increments the total number of clinic visits */
-	void incrementNumClinicVisits();
+	/* incrementNumClinicVisits increments the number of clinic visits for overall and monthly outputs */
+	void incrementNumClinicVisits(SimContext::EMERGENCY_TYPE emergencyType);
 	/* incrementNumObservedOIs increments the patients observed OIs and statistics */
 	void incrementNumObservedOIs(SimContext::OI_TYPE oiType, int numObserved);
 	/* setCurrLTFUState updates the state and statistics for a patient being LTFU or RTC */
@@ -365,7 +378,7 @@ protected:
 	void checkForTreatmentDefault();
 	/* setTBRTC handles the patient Returning to TB care*/
 	void setTBRTC(bool maxMonthsExceded = false);
-	/* getTimeCatTBRTC gets the bucket of time that the patient has been lost to TB Care */
+	/* getTimeCatTBRTC gets the bucket of time that the patient has been lost to follow up from TB Care */
 	int getTimeCatTBRTC(int timeSinceLost);
 	/*  setTBSelfCure handles TB self-cure*/
 	void setTBSelfCure(bool isSelfCured);
@@ -409,15 +422,15 @@ protected:
 	/* setSetpointHVLStrata sets the patients setpoint HVL level */
 	void setSetpointHVLStrata(SimContext::HVL_STRATA newSetpoint);
 	/* setObservedCD4 updates the patients observed CD4 level and confines it within the bounds */
-	void setObservedCD4(bool isKnown, double cd4Value = 0.0, bool isLabStaging = false);
+	void setObservedCD4(bool isKnown, int monthNum = SimContext::NOT_APPL, double cd4Value = 0.0, bool isLabStaging = false);
 	/* setObservedCD4Percentage updates the patients observed CD4 percentage and confines it within the bounds */
-	void setObservedCD4Percentage(bool isKnown, double cd4Percent = 0.0);
+	void setObservedCD4Percentage(bool isKnown, int monthNum = SimContext::NOT_APPL, double cd4Percent = 0.0);
 	/* setObservedHVLStrata updates the patients observed HVL strata */
-	void setObservedHVLStrata(bool isKnown, SimContext::HVL_STRATA hvlStrata = SimContext::HVL_VLO);
+	void setObservedHVLStrata(bool isKnown, int monthNum = SimContext::NOT_APPL,SimContext::HVL_STRATA hvlStrata = SimContext::HVL_VLO);
 	/* incrementNumCD4Tests increases the number of cd4 tests by 1 */
-	void incrementNumCD4Tests();
+	void incrementNumCD4Tests(int testNum);
 	/* incrementNumHVLTests increases the number of HVL tests by 1 */
-	void incrementNumHVLTests();
+	void incrementNumHVLTests(int testNum);
 	/* incrementNumHIVTests increases the number of HIV tests by 1 */
 	void incrementNumHIVTests();
 	/* incrementNumLabStagingTests increases the number of Lab Staging tests by 1 */
@@ -443,9 +456,9 @@ protected:
 	/* incrementCostsEIDMisc adds a EID test misc cost to the patient's total */
 	void incrementCostsEIDMisc(double cost);
 	/* incrementCostsCD4Test adds the CD4 testing related costs to the patients total */
-	void incrementCostsCD4Test(const double *costArray);
+	void incrementCostsCD4Test(double cost, int testNum);
 	/* incrementCostsHVLTest adds the HVL testing related costs to the patients total */
-	void incrementCostsHVLTest(const double *costArray);
+	void incrementCostsHVLTest(double cost, int testNum);
 	/* incrementCostsClinicVisit adds the general clinic visit costs to the patients total */
 	void incrementCostsClinicVisit(const double *costArray);
 	/* incrementCostsEIDVisit adds a EID visit cost to the patient's total */
@@ -456,6 +469,8 @@ protected:
 	void incrementCostsARTInit(int artLineNum, double cost);
 	/* incrementCostsARTMonthly adds a monthly ART treatment cost to the patients total */
 	void incrementCostsARTMonthly(int artLineNum, double cost);
+	/* incrementcostsARTObsvFailure adds the cost of observing ART failure to the patients total */
+	void incrementcostsARTObsvFailure(int artLineNum, double cost);
 	/* incrementCostsInterventionInit adds the init costs for starting an intervention */
 	void incrementCostsInterventionInit(double cost);
 	/* incrementCostsInterventionMonthly adds the monthly costs for starting an intervention */

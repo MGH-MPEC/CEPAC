@@ -566,8 +566,8 @@ void TBDiseaseUpdater::rollForRelapse(SimContext::TB_STATE tbState) {
 	float treatMult = 1.0;
 	if (patient->getTBState()->hasStoppedTreatmentOrEmpiric){
 		timeSinceTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfTreatmentOrEmpiricStop;
-		timeSinceInitTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfInitialTreatmentStop;
-	}
+			timeSinceInitTreatment = patient->getGeneralState()->monthNum - patient->getTBState()->monthOfInitialTreatmentStop;
+		}
 
 	// Check whether they are within the duration for the treatment relapse rate multiplier
 	int treatNum = patient->getTBState()->mostRecentTreatNum;

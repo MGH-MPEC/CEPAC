@@ -26,7 +26,7 @@ public:
 	/** The number of age categories */
 	static const int AGE_CATEGORIES = 20;
 	/** The number of age strata for custom age dist */
-	static const int INIT_AGE_NUM_STRATA = 30;
+	static const int INIT_AGE_NUM_STRATA = 32;
 	/** The size of SimContext::GENDER_TYPE */
 	static const int GENDER_NUM = 2;
 	/** The specific genders available */
@@ -180,6 +180,10 @@ public:
 	enum PEDS_ART_COST_AGE{PEDS_ART_COST_AGE_5MTH, PEDS_ART_COST_AGE_11MTH, PEDS_ART_COST_AGE_2YR, PEDS_ART_COST_AGE_4YR, PEDS_ART_COST_AGE_7YR, PEDS_ART_COST_AGE_12YR, PEDS_ART_COST_AGE_ADULT};
 
 	/* Treatment and therapy constants */
+	/** The number of CD4/HVL testing frequency periods from model start*/
+	static const int CD4_HVL_TEST_INTERVALS_NUM = 10;
+	/** The number of regularly scheduled clinic visit periods from model start */
+	static const int CLINIC_VISIT_INTERVALS_NUM = 10;
 	/** The size of SimContext::CLINIC_VISITS */
 	static const int CLINIC_VISITS_NUM = 3;
 	/** The different types of clinic visits */
@@ -203,6 +207,12 @@ public:
 		THERAPY_IMPL_PROPH,		// patient type implementing OI proph but not ART
 		THERAPY_IMPL_PROPH_ART	// patient type implementing OI proph and ART
 	};
+	/** Number of available CD4 assays */
+	static const int CD4_TESTS_NUM = 4;
+	/** Number of available HVL assays */
+	static const int HVL_TESTS_NUM = 8;
+	/** Number of reasons for clinic visits - size of SimContext::EMERGENCY_TYPE */
+	static const int EMERGENCY_TYPE_NUM = 5;
 	/** The different types of emergencies that can trigger clinic visits - if no emergency then it is a regular visit **/
 	enum EMERGENCY_TYPE {
 		EMERGENCY_OI, // emergency clinic visit triggered by an acute OI
@@ -214,6 +224,12 @@ public:
 	/** Strings corresponding to the emergencies in SimContext::EMERGENCY_TYPE (for clinic visit traces and outputs; non-emergencies are included as "routine" visits) */
 	static const char* EMERGENCY_TYPE_STRS[];
 
+	/* LTFU constants */
+	/** The size of SimContext::LTFU_COEFF */
+	static const int LTFU_NUM_COEFF = 7;
+	/** An enum of the LTFU regression coefficients */
+	enum LTFU_COEFF {LTFU_BACKGROUND, LTFU_AGE, LTFU_GENDER, LTFU_HISTORY,
+		LTFU_T1, LTFU_T1_T2, LTFU_T2};
 	/** The size of SimContext::RTC_COEFF */
 	static const int RTC_NUM_COEFF = 5;
 	/** An enum of the return-to-care regression coefficients */
@@ -530,7 +546,7 @@ public:
 		//The index of the HIV test being used
 		int testAssay;
 		/** whether this is normal test, first confirmatory test, or second confirmatory */
-		EID_TEST_TYPE testType;
+		SimContext::EID_TEST_TYPE testType;
 		/** If this test was caused by an acute OI, the OI type that triggered it (OI_NONE if not triggered by OI)*/
 		OI_TYPE triggeredByOI;
 
@@ -601,7 +617,7 @@ public:
 		/** RunSpecs D7 */
 		double discountFactor;
 		double originalDiscRate;
-		/** RunSpecs E9 */
+		/** RunSpecs F9 */
 		double maxPatientCD4;
 		/** RunSpecs F36-F38 */
 		int monthRecordARTEfficacy[ART_NUM_MTHS_RECORD];
@@ -675,20 +691,24 @@ public:
 		/** Cohort C10-H16 **/
 		double initialHVLDistribution[CD4_NUM_STRATA][HVL_NUM_STRATA];
 		/**Cohort C20 **/
-		double initialAgeMean;
+		double initialAgeMin;
 		/**Cohort C21 **/
+		double initialAgeMean;
+		/**Cohort C22 **/
 		double initialAgeStdDev;
+		/**Cohort C23 **/
+		double initialAgeMax;
 		/**Cohort G20 **/
 		bool useCustomAgeDist;
 		/**Cohort M21-M50 + N21-N50 **/
 		double ageStrata[2 * INIT_AGE_NUM_STRATA];
 		/**Cohort O21-O50 **/
 		double ageProbs[INIT_AGE_NUM_STRATA];
-		/**Cohort C23-C24 **/
+		/**Cohort C38-C39 **/
 		double maleGenderDistribution;
-		/**Cohort C26 **/
+		/**Cohort C41 **/
 		double OIProphNonComplianceRisk;
-		/**Cohort C27 **/
+		/**Cohort C42 **/
 		double OIProphNonComplianceDegree;
 		/**Cohort G46-G48 **/
 		double clinicVisitTypeDistribution[CLINIC_VISITS_NUM];
@@ -740,6 +760,117 @@ public:
 		int transmEndLifeHVLAdjustmentARTLineThreshold;
 	}; /* end CohortInputs */
 
+	/** ClinicInputs class contains inputs from the Clinic tab,
+		one per simulation context */
+	class ClinicInputs {
+	public:
+		/* Clinic-based health monitoring  (visits, testing, OI detection) */
+
+		/* Clinic C5-G15 */
+		int clinicVisitPeriodStarts[CLINIC_VISIT_INTERVALS_NUM];
+		int clinicVisitPeriodEnds[CLINIC_VISIT_INTERVALS_NUM];
+		int clinicVisitTimeOnArtThresholds[CLINIC_VISIT_INTERVALS_NUM];
+		int clinicVisitIntervalsPreThreshold[CLINIC_VISIT_INTERVALS_NUM];
+		int clinicVisitIntervalsPostThreshold[CLINIC_VISIT_INTERVALS_NUM];
+		int clinicVisitIntervalOffART;
+ 
+		//Clinic E20-S21  **/
+		double probDetectOIAtEntry[OI_NUM];
+		double probDetectOISinceLastVisit[OI_NUM];
+
+		//Clinic E25-S25  **/
+		double probSwitchSecondaryProph[OI_NUM];
+		
+		//Clinic F28-F29 **/
+
+        bool emergencyVisitNotCountedScheduling;
+		bool emergencyVisitNotCountedCosts;
+
+		//Clinic F32-F36 **/
+		bool testMonthlyToConfirmFailure;
+		bool cd4MonitoringStopEnable;
+		double cd4MonitoringStopThreshold;
+		int cd4MonitoringStopMthsPostARTInit;
+		int cd4TestingTimeOnARTLineThreshold;
+		int hvlTestingTimeOnARTLineThreshold;
+
+		//Clinic C42-J55
+		int cd4HVLTestingPeriodStarts[CD4_HVL_TEST_INTERVALS_NUM];
+		int cd4HVLTestingPeriodEnds[CD4_HVL_TEST_INTERVALS_NUM];
+		int cd4TestIntervalPreThreshold[CD4_HVL_TEST_INTERVALS_NUM];
+		int cd4TestIntervalPostThreshold[CD4_HVL_TEST_INTERVALS_NUM];
+		int cd4TestNumberForInterval[CD4_HVL_TEST_INTERVALS_NUM];
+		int cd4TestIntervalOffART;
+		int cd4TestNumberOffART;
+		int hvlTestIntervalPreThreshold[CD4_HVL_TEST_INTERVALS_NUM];
+		int hvlTestIntervalPostThreshold[CD4_HVL_TEST_INTERVALS_NUM];
+		int hvlTestNumberForInterval[CD4_HVL_TEST_INTERVALS_NUM];
+		int hvlTestIntervalOffART;
+		int hvlTestNumberOffART;
+		bool testCD4atPeriodStart;
+		bool testHVLatPeriodStart;
+		
+		/* Class for extra CD4 and HVL tests on ART initiation policy*/
+		class ExtraTestsPolicy {
+        public:
+		    int delayToExtraTests;
+			int cd4AssayNumber;
+		    int hvlAssayNumber;
+		    bool testOnARTInit;
+		    bool testOnARTRestart;
+			bool pauseRoutineCD4Monitoring;
+            bool pauseRoutineHVLMonitoring;
+		};
+		//Clinic N45-T54
+		ExtraTestsPolicy extraTests[ART_NUM_LINES];
+
+		/* CD4 test Class */
+		class CD4Test {
+        public:
+            // string name; Unused for now
+            // Costs
+            double CD4TestCostPerform;
+            double CD4TestCostReturn;
+            // Cascade
+            double CD4TestProbPerform;
+            double CD4TestProbReturn;
+            double CD4TestReturnTimeMean;
+            double CD4TestReturnTimeStdDev;
+            bool CD4TestReturnOnlyAtClinic;
+            // Errors
+            double CD4TestStdDevPercentage;
+            double CD4TestBiasMean;
+            double CD4TestBiasStdDevPercentage;
+        };
+        /* HVL test Class */
+		class HVLTest {
+        public:
+            // string name; Unused for now
+            // Costs
+            double HVLTestCostPerform;
+            double HVLTestCostReturn;
+            // Cascade
+            double HVLTestProbPerform;
+            double HVLTestProbReturn;
+            double HVLTestReturnTimeMean;
+            double HVLTestReturnTimeStdDev;
+            bool HVLTestReturnOnlyAtClinic;
+            // Errors
+            double HVLTestProbErrorHigher;
+            double HVLTestProbErrorLower;
+            // Follow-up Testing
+            int HVLFollowUpTestNum;
+            double HVLFollowUpTimeMean;
+            double HVLFollowUpTimeStdDev;
+        };
+
+		//Clinic AD5-AD25 **/
+        CD4Test cd4Tests[CD4_TESTS_NUM];
+		//Clinic AD34-AD49 **/
+		HVLTest hvlTests[HVL_TESTS_NUM];
+
+	};  /* end ClinicInputs */
+
 	/** TreatmentInputs class contains inputs from the Treatment tab,
 		one per simulation context */
 	class TreatmentInputs {
@@ -776,9 +907,10 @@ public:
 			int OIsMinNum;
 			int OIsMonthsFromInit;
 			int diagnoseNumTestsFail;
-			bool diagnoseUseHVLTestsConfirm;
-			bool diagnoseUseCD4TestsConfirm;
+			int diagnoseHVLAssayToConfirm;
+			int diagnoseCD4AssayToConfirm;
 			int diagnoseNumTestsConfirm;
+			double diagnoseAddCost;
 		};
 		/* ART stopping policy class */
 		class ARTStopPolicy {
@@ -812,50 +944,6 @@ public:
 			int monthsOnProph;
 		};
 
-		/* Clinical visit and testing inputs */
-		//Treatment AO18 **/
-		int clinicVisitInterval;
-		//Treatment AM22-BA23  **/
-		double probDetectOIAtEntry[OI_NUM];
-		double probDetectOISinceLastVisit[OI_NUM];
-		//Treatment AM26-BA26  **/
-		double probSwitchSecondaryProph[OI_NUM];
-		//Treatment AO4-AV4  **/
-		double testingIntervalCD4Threshold;
-		int testingIntervalARTMonthsThreshold;
-		int testingIntervalLastARTMonthsThreshold;
-		//Treatment AN7-AX8  **/
-		int CD4TestingIntervalPreARTHighCD4;
-		int CD4TestingIntervalPreARTLowCD4;
-		int CD4TestingIntervalOnART[2];
-		int CD4TestingIntervalOnLastART[2];
-		int CD4TestingIntervalPostART;
-		int HVLTestingIntervalPreARTHighCD4;
-		int HVLTestingIntervalPreARTLowCD4;
-		int HVLTestingIntervalOnART[2];
-		int HVLTestingIntervalOnLastART[2];
-		int HVLTestingIntervalPostART;
-		//Treatment AN12-AN15  **/
-		double probHVLTestErrorHigher;
-		double probHVLTestErrorLower;
-		double CD4TestStdDevPercentage;
-		double CD4TestBiasMean;
-		double CD4TestBiasStdDevPercentage;
-
-		//Treatment AQ29-AQ34  **/
-		bool ARTFailureOnlyAtRegularVisit;
-		int numARTInitialHVLTests;
-		int numARTInitialCD4Tests;
-		bool emergencyVisitIsNotRegularVisit;
-
-		//Treatment AQ36-AQ37
-		int CD4TestingLag;
-		int HVLTestingLag;
-
-		//Treatment AQ39-AQ41
-		bool cd4MonitoringStopEnable;
-		double cd4MonitoringStopThreshold;
-		int cd4MonitoringStopMthsPostARTInit;
 
 		/* ART policy and failure inputs */
 		//Treatment D5-M48 **/
@@ -875,6 +963,42 @@ public:
 		ProphStartPolicy startProph[PROPH_NUM_TYPES][OI_NUM];
 		ProphStopPolicy stopProph[PROPH_NUM_TYPES][OI_NUM];
 	}; /* end TreatmentInputs */
+
+    /** Holds test state of pending HVL test results*/
+	class HVLTestState{
+    public:
+        // Month the test was administered
+        int monthAdministered;
+        // Month the test is scheduled to return
+        int monthToReturn;
+        // Observed HVL
+        SimContext::HVL_STRATA result;
+        // Number of the HVL test administered
+        int hvlAssayNum; /* needed to trigger follow up tests */
+	};
+
+	class HVLScheduledFollowUpTest{
+    public:
+        // Month test is to be performed
+        int monthToTest;
+        // test # to be performed
+        int assayNum;
+	};
+
+    /** Holds test state of pending CD4 test results*/
+    class CD4TestState{
+    public:
+        // Number of the CD4 test administered
+        int testIndex;
+        // Month the test was administered
+        int monthAdministered;
+        // Month the test is scheduled to return
+        int monthToReturn;
+        // Use PercentCD4 (for Peds)
+        bool usePercentCD4;
+        // Observed CD4
+        double result;
+	};
 
 	/** LTFUInputs class contains inputs from the LTFU tab, one per simulation context */
 	class LTFUInputs {
@@ -913,7 +1037,7 @@ public:
 		int maxMonthsAfterObservedFailureToRestartRegimen;
 		double probRestartRegimenWithoutObservedFailure;
 		bool recheckARTStartPoliciesAtRTC;
-		//LTFU Q37-Z44 **/
+		//LTFU Q38-Z44 **/
 		bool useProbSuppByPrevOutcome;
 		double probSuppressionWhenReturnToFailed[ART_NUM_LINES];
 		double probSuppressionWhenReturnToSuppressed[ART_NUM_LINES];
@@ -948,7 +1072,7 @@ public:
 		double interventionDurationSD[HET_INTV_NUM_PERIODS];
 		double interventionAdjustmentMean[HET_INTV_NUM_PERIODS];
 		double interventionAdjustmentSD[HET_INTV_NUM_PERIODS];
-		HET_ART_LOGIT_DISTRIBUTION interventionAdjustmentDistribution[HET_INTV_NUM_PERIODS];
+		SimContext::HET_ART_LOGIT_DISTRIBUTION interventionAdjustmentDistribution[HET_INTV_NUM_PERIODS];
 		double interventionCostInit[HET_INTV_NUM_PERIODS];
 		double interventionCostMonthly[HET_INTV_NUM_PERIODS];
 
@@ -1190,9 +1314,6 @@ public:
 		//Cost I7-S39, repeats for each age category
 		double acuteOICostTreated[COST_AGE_CAT_NUM][ART_NUM_STATES][OI_NUM][COST_NUM_TYPES];
 		double acuteOICostUntreated[COST_AGE_CAT_NUM][ART_NUM_STATES][OI_NUM][COST_NUM_TYPES];
-		//Cost I45-S45, repeats for each age category
-		double CD4TestCost[COST_AGE_CAT_NUM][COST_NUM_TYPES];
-		double HVLTestCost[COST_AGE_CAT_NUM][COST_NUM_TYPES];
 		//Cost I51-M87, repeats for each age category
 		double deathCostTreated[COST_AGE_CAT_NUM][ART_NUM_STATES][DTH_NUM_CAUSES_BASIC][COST_NUM_TYPES];
 		double deathCostUntreated[COST_AGE_CAT_NUM][ART_NUM_STATES][DTH_NUM_CAUSES_BASIC][COST_NUM_TYPES];
@@ -1387,7 +1508,7 @@ public:
 		double probPulmonaryOnRelapseHIVNeg;
 		double probPulmonaryOnRelapseHIVPos[CD4_NUM_STRATA];
 
-		//TB T66-T72
+		//TB T68-T74
 		double probSputumHiOnRelapsePulmHIVNeg;
 		double probSputumHiOnRelapsePulmHIVPos[CD4_NUM_STRATA];
 
@@ -1551,6 +1672,7 @@ public:
 		int TBTreatmentMaxRepeats[TB_NUM_TREATMENTS];
 		double TBTreatmentProbResistAfterFail[TB_NUM_TREATMENTS];
 		double TBTreatmentProbResistAfterDefault[TB_NUM_TREATMENTS];
+
 		double probEmpiricWithObservedHistMDR;
 		double probEmpiricWithObservedHistXDR;
 		int empiricTreatmentNum[TB_NUM_STRAINS];
@@ -1849,11 +1971,6 @@ public:
 
 		//Peds BC5-BC14
 		double maxCD4Percentage[PEDS_AGE_EARLY_NUM];
-		//Peds BK6-BL7
-		int CD4TestingIntervalPreARTEarly;
-		int CD4TestingIntervalPreARTLate;
-		int HVLTestingIntervalPreARTEarly;
-		int HVLTestingIntervalPreARTLate;
 
 		//Peds BC25-BH34
 		int stageBoundsHIVDeathProbOnARTMultEarly[2];
@@ -1876,6 +1993,7 @@ public:
 			bool OIHistory[ART_NUM_LINES][OI_NUM];
 			int numOIs[ART_NUM_LINES];
 			int minMonthNum[ART_NUM_LINES];
+			int maxMonthNum[ART_NUM_LINES];
 			int monthsSincePrevRegimen[ART_NUM_LINES];
 		};
 
@@ -1895,9 +2013,10 @@ public:
 			int OIsMinNum;
 			int OIsMonthsFromInit;
 			int diagnoseNumTestsFail;
-			bool diagnoseUseHVLTestsConfirm;
-			bool diagnoseUseCD4TestsConfirm;
+			int diagnoseHVLAssayToConfirm;
+			int diagnoseCD4AssayToConfirm;
 			int diagnoseNumTestsConfirm;
+			double diagnoseAddCost;
 		};
 
 		/*Peds ART stopping policy class */
@@ -2025,9 +2144,6 @@ public:
 		//Cost C7-M39
 		double acuteOICostTreated[PEDS_COST_AGE_CAT_NUM][ART_NUM_STATES][OI_NUM][COST_NUM_TYPES];
 		double acuteOICostUntreated[PEDS_COST_AGE_CAT_NUM][ART_NUM_STATES][OI_NUM][COST_NUM_TYPES];
-		//Cost C45-M45
-		double CD4TestCost[PEDS_COST_AGE_CAT_NUM][COST_NUM_TYPES];
-		double HVLTestCost[PEDS_COST_AGE_CAT_NUM][COST_NUM_TYPES];
 		//Cost C51-M87
 		double deathCostTreated[PEDS_COST_AGE_CAT_NUM][ART_NUM_STATES][DTH_NUM_CAUSES_BASIC][COST_NUM_TYPES];
 		double deathCostUntreated[PEDS_COST_AGE_CAT_NUM][ART_NUM_STATES][DTH_NUM_CAUSES_BASIC][COST_NUM_TYPES];
@@ -2304,6 +2420,7 @@ public:
 	const RunSpecsInputs *getRunSpecsInputs();
 	const OutputInputs *getOutputInputs();
 	const CohortInputs *getCohortInputs();
+	const ClinicInputs *getClinicInputs();
 	const TreatmentInputs *getTreatmentInputs();
 	const LTFUInputs *getLTFUInputs();
 	const HeterogeneityInputs *getHeterogeneityInputs();
@@ -2334,6 +2451,7 @@ private:
 	RunSpecsInputs runSpecsInputs;
 	OutputInputs outputInputs;
 	CohortInputs cohortInputs;
+	ClinicInputs clinicInputs;
 	TreatmentInputs treatmentInputs;
 	LTFUInputs ltfuInputs;
 	HeterogeneityInputs heterogeneityInputs;
@@ -2358,6 +2476,7 @@ private:
 	void readRunSpecsInputs();
 	void readOutputInputs();
 	void readCohortInputs();
+	void readClinicInputs();
 	void readTreatmentInputsPart1();
 	void readTreatmentInputsPart2();
 	void readLTFUInputs();
@@ -2380,32 +2499,7 @@ private:
 	void readAdolescentARTInputs();
 	bool readAndSkipPast(const char* searchStr, FILE* file);
 	bool readAndSkipPast2(const char* searchStr1, const char *searchStr2, FILE *file);
-	/* optional function prints out a debugging file (.in_debug) to verify inputs have been read in correctly, called at the end of readInputs */
-	void printNewInputs();
 
-	void printRunSpecsInputs(FILE* printFile);
-	void printOutputInputs(FILE* printFile);
-	void printCohortInputs(FILE* printFile);
-	void printTreatmentInputsPart1(FILE* printFile);
-	void printTreatmentInputsPart2(FILE* printFile);
-	void printLTFUInputs(FILE* printFile);
-	void printHeterogeneityInputs(FILE* printFile);
-	void printSTIInputs(FILE* printFile);
-	void printProphInputs(FILE* printFile);
-	void printPedsProphInputs(FILE* printFile);
-	void printARTInputs(FILE* printFile);
-	void printNatHistInputs(FILE* printFile);
-	void printCHRMsInputs(FILE* printFile);
-	void printCostInputs(FILE* printFile);
-	void printTBInputs(FILE* printFile);
-	void printQOLInputs(FILE* printFile);
-	void printHIVTestInputs(FILE* printFile);
-	void printPedsInputs(FILE* printFile);
-	void printPedsARTInputs(FILE* printFile);
-	void printPedsCostInputs(FILE* printFile);
-	void printEIDInputs(FILE* printFile);
-	void printAdolescentInputs(FILE* printFile);
-	void printAdolescentARTInputs(FILE* printFile);
 };
 
 /* getRunSpecsInputs returns a const pointer to the RunSpecsInputs data class */
@@ -2421,6 +2515,11 @@ inline const SimContext::OutputInputs *SimContext::getOutputInputs() {
 /* getCohortInputs returns a const pointer to the CohortInputs data class */
 inline const SimContext::CohortInputs *SimContext::getCohortInputs() {
 	return &cohortInputs;
+}
+
+/* getClinicInputs returns a const pointer to the ClinicInputs data class */
+inline const SimContext::ClinicInputs *SimContext::getClinicInputs() {
+	return &clinicInputs;
 }
 
 /* getTreatmentInputs returns a const pointer to the TreatmentInputs data class */

@@ -63,8 +63,7 @@ public:
 		//CD4 HVL test costs
 		double costsCD4Testing;
 		double costsHVLTesting;
-		double costsCD4TestingCategory[SimContext::COST_NUM_TYPES];
-		double costsHVLTestingCategory[SimContext::COST_NUM_TYPES];
+
 		//intervention costs
 		double costsInterventionStartup;
 		double costsInterventionMonthly;

@@ -73,6 +73,8 @@ void BeginMonthUpdater::performInitialUpdates() {
     else {
         double ageMonthsMean;
         double ageMonthsStdDev;
+		double minAge = simContext->getCohortInputs()->initialAgeMin;
+		double maxAge = simContext->getCohortInputs()->initialAgeMax;
         // Use Peds Tab age input if Peds model is active
         if (simContext->getPedsInputs()->enablePediatricsModel){
 			ageMonthsMean = simContext->getPedsInputs()->initialAgeMean;
@@ -83,10 +85,15 @@ void BeginMonthUpdater::performInitialUpdates() {
 			ageMonthsStdDev = simContext->getCohortInputs()->initialAgeStdDev;
 		}
 		ageMonths = -1;
-		while ((ageMonths < 0) || (ageMonths > 1200)){
+		while ((ageMonths < minAge) || (ageMonths > maxAge)){
         	ageMonths = (int) (CepacUtil::getRandomGaussian(ageMonthsMean, ageMonthsStdDev, 20020, patient) + 0.5);
     	}
 	}
+	// Quick bit of extra data validation while people are getting used to the new age dist options
+	if (ageMonths < 0)
+		ageMonths = 0;
+	else if (ageMonths > 1200)
+		ageMonths = 1200;
 
 	/** If we want the pre-assigned age and gender (i.e. transmission model), set that here */
 	if (this->patient->getGeneralState()->predefinedAgeAndGender){
@@ -236,7 +243,7 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 				if (patient->getGeneralState()->hasRiskFactor[i]) {
 					tracer->printTrace(1, "  init prevalent Risk Factors: %s\n", SimContext::RISK_FACT_STRS[i]);
 				}
-			}
+			}	
 
 			if (simContext->getTBInputs()->enableTB){
 				tracer->printTrace(1, "  TB Init State: %s;\n",

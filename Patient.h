@@ -299,8 +299,14 @@ public:
 		int monthOfScheduledHIVTest;
 		/** The patient's HIV test acceptance probability*/
 		double acceptanceProbHIVTest;
-		/** True if patient is able to get CD4 tests */
-		bool CD4TestingAvailable;
+		/** True if patient already had CD4 test this month */
+		bool hadCD4TestThisMonth;
+		/** True if CD4 monitoring has been paused  */
+		bool CD4TestingPaused;
+		/** True if patient already had HVL test this month */
+		bool hadHVLTestThisMonth;
+		/** True if HVL monitoring has been paused */
+		bool HVLTestingPaused;
 		/** True if the patient has an observed CD4 count (absolute CD4 metric)*/
 		bool hasObservedCD4;
 		/** An integer representing the month the patient's CD4 count was observed (only valid if hasObservedCD4 is true)*/
@@ -313,6 +319,8 @@ public:
 		double currObservedCD4;
 		/** A double representing the patient's minimum observed CD4 count (only valid if hasObservedCD4 is true)*/
 		double minObservedCD4;
+		/** A vector of Pending CD4 test results */
+		vector<SimContext::CD4TestState> cd4PendingTestResults;
 		/** A SimContext::CD4_STRATA representing the CD4 strata corresponding to the patient's current observed CD4 (only valid if hasObservedCD4 is true)*/
 		SimContext::CD4_STRATA currObservedCD4Strata;
 		/** True if the patient has an observed CD4 percentage (pediatrics - percentage CD4 metric)*/
@@ -333,6 +341,10 @@ public:
 		SimContext::HVL_STRATA currObservedHVLStrata;
 		/** A SimContext::HVL_STRATA corresponding to the patient's minimum observed HVL strata (only valid if hasObservedHVLStrata is true)*/
 		SimContext::HVL_STRATA maxObservedHVLStrata;
+        /** A vector of Pending HVL test results */
+		vector<SimContext::HVLTestState> hvlPendingTestResults;
+		/** A vector of scheduled follow-up HVL tests */
+		vector<SimContext::HVLScheduledFollowUpTest> hvlFollowUpTests;
 		/** An array of integers corresponding to the number of times each OI has been observed throughout the patient's entire simulation*/
 		int numObservedOIsTotal[SimContext::OI_NUM];
 		/** An array of integers corresponding to the number of times each OI has been observed since the last clinic visit*/
@@ -351,14 +363,10 @@ public:
 		bool hadPrevClinicVisit;
 		/** True if the patient has a CD4 Test scheduled*/
 		bool hasScheduledCD4Test;
-		/** True if the patient is over the cd4 lag period and had a chance to schedule a cd4 test*/
-		bool hadChanceCD4Test;
 		/** An integer representing the month of the next CD4 test (only valid if hasScheduledCD4Test is true)*/
 		int monthOfScheduledCD4Test;
 		/** True if the patient has a HVL Test scheduled*/
 		bool hasScheduledHVLTest;
-		/** True if the patient is over the hvl lag period and had a chance to schedule a hvl test*/
-		bool hadChanceHVLTest;
 		/** An integer representing the month of the next HVL test (only valid if hasScheduledHVLTest is true)*/
 		int monthOfScheduledHVLTest;
 		/** The patient's current lost-to-follow-up state*/

@@ -107,8 +107,6 @@ void CostStats::initAllStats() {
 				allStats[i][j][k].costsLabStagingMisc = 0.0;
 				allStats[i][j][k].costsTBTreatment = 0.0;
 				for (int l = 0; l < SimContext::COST_NUM_TYPES; l++){
-					allStats[i][j][k].costsCD4TestingCategory[l] = 0.0;
-					allStats[i][j][k].costsHVLTestingCategory[l] = 0.0;
 					allStats[i][j][k].costsClinicVisitCategory[l] = 0.0;
 					allStats[i][j][k].costsRoutineCareCategory[l] = 0.0;
 					allStats[i][j][k].costsGeneralMedicineCategory[l] = 0.0;
@@ -255,22 +253,10 @@ void CostStats::writeAllStats(SimContext::COST_REPORT_DISCOUNT disc) {
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
 			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsCD4Testing);
 
-		for (int l = 0; l < SimContext::COST_NUM_TYPES; l++){
-			fprintf(costStatsFile, "\n\tCD4 Test Costs %s", SimContext::COST_TYPES_STRS[l]);
-			for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-				fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsCD4TestingCategory[l]);
-		}
-
 		//HVL Test costs
 		fprintf(costStatsFile, "\n\tHVL Test Costs");
 		for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
 			fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsHVLTesting);
-
-		for (int l = 0; l < SimContext::COST_NUM_TYPES; l++){
-			fprintf(costStatsFile, "\n\tHVL Test Costs %s", SimContext::COST_TYPES_STRS[l]);
-			for (int k = 0; k < SimContext::COST_SUBGROUPS_NUM; k++)
-				fprintf(costStatsFile, "\t%1.2lf", allStats[disc][j][k].costsHVLTestingCategory[l]);
-		}
 
 		//Clinic Visit costs
 		fprintf(costStatsFile, "\n\tClinic Visit Costs");

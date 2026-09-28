@@ -467,17 +467,17 @@ void TBClinicalUpdater::performTBTreatmentUpdates() {
 			SimContext::TB_STRAIN obsvStrain = SimContext::TB_STRAIN_DS;
 			if (patient->getTBState()->hasObservedTBResistanceStrain)
 				obsvStrain = patient->getTBState()->currObservedTBResistanceStrain;
-			// Roll for initial line
-			int lineNum = SimContext::TB_NUM_TREATMENTS - 1;
-			double randNum = CepacUtil::getRandomDouble(60190, patient);
-			bool treathist = patient->getTBState()->everOnTreatmentOrEmpiric;
-			for (int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++) {
-				if (randNum < simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i]) {
-					lineNum = i;
-					break;
+				// Roll for initial line
+				int lineNum = SimContext::TB_NUM_TREATMENTS - 1;
+				double randNum = CepacUtil::getRandomDouble(60190, patient);
+				bool treathist = patient->getTBState()->everOnTreatmentOrEmpiric;
+				for (int i = 0; i < SimContext::TB_NUM_TREATMENTS; i++) {
+					if (randNum < simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i]) {
+						lineNum = i;
+						break;
+					}
+					randNum -= simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i];
 				}
-				randNum -= simContext->getTBInputs()->TBTreatmentProbInitialLine[treathist][obsvStrain][i];
-			}
 			//Schedule initial treatment for later this month
 			scheduleNextTBTreatment(lineNum, patient->getGeneralState()->monthNum);
 		}

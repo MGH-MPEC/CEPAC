@@ -281,7 +281,7 @@ void HIVTestingUpdater::performRegularScreeningUpdates() {
 	/** Return if this is not the month of the next test */
 	if (!patient->getMonitoringState()->hasScheduledHIVTest ||
 		(patient->getGeneralState()->monthNum < patient->getMonitoringState()->monthOfScheduledHIVTest)){
-			return;
+		return;
 	}
 
 	SimContext::HIV_INF infectedState = patient->getDiseaseState()->infectedHIVState;
@@ -470,7 +470,6 @@ void HIVTestingUpdater::performBackgroundScreeningUpdates() {
 						else
 							setLinkedState(true, SimContext::HIV_DET_BACKGROUND);
 						scheduleInitialClinicVisit();
-
 					}
 					return;
 				}
@@ -499,7 +498,10 @@ void HIVTestingUpdater::performBackgroundScreeningUpdates() {
 	}
 } /* end performBackgroundScreeningUpdates */
 
-/** \brief performLabStagingUpdates handles whether a patient is given a cd4 test, if they accept and updates the associated state and statistics*/
+/** \brief performLabStagingUpdates handles whether a patient is given a cd4 test, if they accept and updates the associated state and statistics
+ * \param wasPrevDetected a bool for whether they had been detected before this test result
+ * 
+*/
 void HIVTestingUpdater::performLabStagingUpdates(bool wasPrevDetected){
 	// return if they are HIV negative or too young to be eligible - absolute CD4 counts only
 	if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG || patient->getPedsState()->ageCategoryPediatrics < SimContext::PEDS_AGE_LATE)
@@ -534,7 +536,7 @@ void HIVTestingUpdater::performLabStagingUpdates(bool wasPrevDetected){
 			double biasStdDevPerc = CepacUtil::getRandomGaussian(0 , simContext->getHIVTestInputs()->CD4TestBiasStdDevPercentage, 50013, patient);
 			double cd4Value = patient->getDiseaseState()->currTrueCD4*(1+stdDevPerc+simContext->getHIVTestInputs()->CD4TestBiasMean)*(1+biasStdDevPerc);
 
-			setObservedCD4(true, cd4Value, true);
+			setObservedCD4(true, patient->getGeneralState()->monthNum, cd4Value, true);
 
 			/**Increment cost for return for result**/
 			double cost = simContext->getHIVTestInputs()->CD4TestReturnCost[hivPosState];

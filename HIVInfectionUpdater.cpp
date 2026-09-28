@@ -957,6 +957,11 @@ void HIVInfectionUpdater::performPediatricDiseaseUpdates() {
 		double cd4StdDev = simContext->getPedsInputs()->absoluteCD4TransitionStdDev[cd4PercStrata];
 		double cd4Value = CepacUtil::getRandomGaussian(cd4Mean, cd4StdDev, 90110, patient);
 		setTrueCD4(cd4Value, true);
+		if(patient->getMonitoringState()->cd4PendingTestResults.size() > 0){
+			// Clear any pending CD4 test results since they are no longer relevant and offer a new test to replace it
+			clearCD4HVLPendingTests(true);
+			scheduleCD4Test(true);
+		}	
 		// Update CD4 envelope types from CD4 percentage to absolute CD4 count if they are active
 		if (patient->getARTState()->overallCD4PercentageEnvelope.isActive){
 			setCD4EnvelopeRegimen(SimContext::ENVL_CD4_OVERALL,patient->getARTState()->overallCD4PercentageEnvelope.regimenNum, patient->getARTState()->overallCD4PercentageEnvelope.monthOfStart);

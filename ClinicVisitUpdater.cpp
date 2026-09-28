@@ -72,8 +72,6 @@ void ClinicVisitUpdater::performInitialUpdates() {
 	}
 	else {
 		scheduleRegularClinicVisit(false);
-		scheduleCD4Test(false);
-		scheduleHVLTest(false);
 	}
 	scheduleEmergencyClinicVisit(SimContext::EMERGENCY_NONE);
 
@@ -149,54 +147,73 @@ void ClinicVisitUpdater::performMonthlyUpdates() {
 	/** Calls ClinicVisitUpdater::performOIDetectionUpdates() to handle emergency visits for OIs and determine if OIs are observed */
 	performOIDetectionUpdates();
 
+    /** Return 0-month return time HVL and CD4 tests which might impact ART failure criteria */
+    returnPendingCD4Tests(true);
+    returnPendingHVLTests(true);
+
 	/** Accrue general costs for the clinic visit and increment number of visits */
 	int cd4Strata = patient->getDiseaseState()->currTrueCD4Strata;
 	SimContext::GENDER_TYPE gender = patient->getGeneralState()->gender;
-	bool isRegularPaidVisit = false;
+	int currentMonth = patient->getGeneralState()->monthNum;
 
+	bool isRegularVisitTime = false;
 	if(patient->getMonitoringState()->hasRegularClinicVisit &&
-			(patient->getGeneralState()->monthNum >= patient->getMonitoringState()->monthOfRegularClinicVisit)) {
-		isRegularPaidVisit = true;
+		(currentMonth >= patient->getMonitoringState()->monthOfRegularClinicVisit)) {
+		isRegularVisitTime = true;
+	}
+	
+	// Check whether this is a paid visit (regular visit or an emergency one that is not free of charge)
+	if (isRegularVisitTime || !(simContext->getClinicInputs()->emergencyVisitNotCountedCosts)) {
 		const double *costs = simContext->getCostInputs()->clinicVisitCostRoutine[patient->getGeneralState()->ageCategoryCost][gender][cd4Strata];
 		incrementCostsClinicVisit(costs);
 	}
-
-	incrementNumClinicVisits();
-
-	/** Print tracing for the clinic visit if enabled */
-	if (patient->getGeneralState()->tracingEnabled) {
-		if(!isRegularPaidVisit && (patient->getMonitoringState()->emergencyClinicVisitType != SimContext::EMERGENCY_NONE)){
+	
+	
+	if(!isRegularVisitTime && (patient->getMonitoringState()->emergencyClinicVisitType != SimContext::EMERGENCY_NONE)){
+		incrementNumClinicVisits(patient->getMonitoringState()->emergencyClinicVisitType);
+		/** Print tracing for the clinic visit if enabled */
+		if (patient->getGeneralState()->tracingEnabled) {
 			tracer->printTrace(1, "**%d EMERGENCY CLINIC VISIT, Triggered by: %s, $ %1.0lf;\n", 
-			patient->getGeneralState()->monthNum, SimContext::EMERGENCY_TYPE_STRS[patient->getMonitoringState()->emergencyClinicVisitType], patient->getGeneralState()->costsDiscounted);
+			currentMonth, SimContext::EMERGENCY_TYPE_STRS[patient->getMonitoringState()->emergencyClinicVisitType], patient->getGeneralState()->costsDiscounted);
 		}
-		else{
+	}	
+	else{
+		incrementNumClinicVisits(SimContext::EMERGENCY_NONE);
+		if (patient->getGeneralState()->tracingEnabled) {
 			tracer->printTrace(1, "**%d CLINIC VISIT, $ %1.0lf;\n", 
-			patient->getGeneralState()->monthNum, patient->getGeneralState()->costsDiscounted);
+			currentMonth, patient->getGeneralState()->costsDiscounted);
 		}	
-	}
-
-	/** schedule the next regular clinic visit **/
-	// if an emergency visit does not count as a regular visit, they will not schedule a new regular non-emergency appointment until they have attended the last scheduled non-emergency one **/
-	if (simContext->getTreatmentInputs()->emergencyVisitIsNotRegularVisit) {
-		if (patient->getMonitoringState()->hasRegularClinicVisit &&
-			(patient->getGeneralState()->monthNum >= patient->getMonitoringState()->monthOfRegularClinicVisit)) {
-				scheduleRegularClinicVisit(true, patient->getGeneralState()->monthNum + simContext->getTreatmentInputs()->clinicVisitInterval);
-		}
-	}
-	// if an emergency visit counts as a regular visit, always schedule their next regular non-emergency visit after the regular interval regardless of the reason for the current visit, potentially resulting in a postponement of their next regular non-emergency visit
-	else {
-		scheduleRegularClinicVisit(true, patient->getGeneralState()->monthNum + simContext->getTreatmentInputs()->clinicVisitInterval);
-	}
-	/** if clinic visit was an emergency one, update state to indicate that it occurred */
-	if ((patient->getMonitoringState()->emergencyClinicVisitType != SimContext::EMERGENCY_NONE) &&
-		(patient->getGeneralState()->monthNum >= patient->getMonitoringState()->monthOfEmergencyClinicVisit)) {
-			scheduleEmergencyClinicVisit(SimContext::EMERGENCY_NONE);
 	}
 
 	/** Evaluate ART and prophylaxis policies and make changes to the treatment programs by calling ClinicVisitUpdater::performARTProgramUpdates and ClinicVisitUpdater::performProphProgramUpdates */
 	performARTProgramUpdates();
 
 	performProphProgramUpdates();
+
+	/** schedule the next regular clinic visit */
+	// if an emergency visit counts as a regular visit for scheduling, always schedule their next regular non-emergency visit after the regular interval regardless of the reason for the current visit, potentially resulting in a postponement of their next regular non-emergency visit
+	if (isRegularVisitTime || !(simContext->getClinicInputs()->emergencyVisitNotCountedScheduling)) {
+        int t = getTimeCatClinicVisits(currentMonth - patient->getMonitoringState()->monthOfLinkage);
+        if (t == SimContext::NOT_APPL){
+            scheduleRegularClinicVisit(false);
+		}
+        if (patient->getARTState()->isOnART){
+            if ((currentMonth - patient->getARTState()->monthOfCurrRegimenStart)
+                >= simContext->getClinicInputs()->clinicVisitTimeOnArtThresholds[t])
+                scheduleRegularClinicVisit(true, currentMonth + simContext->getClinicInputs()->clinicVisitIntervalsPostThreshold[t]);
+            else
+                scheduleRegularClinicVisit(true, currentMonth + simContext->getClinicInputs()->clinicVisitIntervalsPreThreshold[t]);
+		}		
+		else{
+			scheduleRegularClinicVisit(true, currentMonth + simContext->getClinicInputs()->clinicVisitIntervalOffART);
+		}		
+	}
+
+	/** if clinic visit was an emergency one, update state to indicate that it occurred */
+	if ((patient->getMonitoringState()->emergencyClinicVisitType != SimContext::EMERGENCY_NONE) &&
+	(currentMonth >= patient->getMonitoringState()->monthOfEmergencyClinicVisit)) {
+		scheduleEmergencyClinicVisit(SimContext::EMERGENCY_NONE);
+	}
 
 	/** reset the state for events since the last clinic visit */
 	resetClinicVisitState();
@@ -286,14 +303,14 @@ void ClinicVisitUpdater::performOIDetectionUpdates() {
 		else if (!patient->getMonitoringState()->hadPrevClinicVisit && patient->getDiseaseState()->hasTrueOIHistory[i]) {
 			/** If first clinic visit and patient has history of OI, roll for being observed */
 			double randNum = CepacUtil::getRandomDouble(60070, patient);
-			if (randNum < simContext->getTreatmentInputs()->probDetectOIAtEntry[i]) {
+			if (randNum < simContext->getClinicInputs()->probDetectOIAtEntry[i]) {
 				isObserved = true;
 			}
 		}
 		else if (patient->getMonitoringState()->hadPrevClinicVisit && (patient->getDiseaseState()->numTrueOIsSinceLastVisit[i] > 0)) {
 			/** If subsequent clinic visit and patient had OI since last visit, roll for being observed */
 			double randNum = CepacUtil::getRandomDouble(60080, patient);
-			if (randNum < simContext->getTreatmentInputs()->probDetectOISinceLastVisit[i]) {
+			if (randNum < simContext->getClinicInputs()->probDetectOISinceLastVisit[i]) {
 				isObserved = true;
 			}
 		}
@@ -329,10 +346,11 @@ void ClinicVisitUpdater::performOIDetectionUpdates() {
 					if (isFailureOI) {
 						incrementARTFailedOIs();
 						if (patient->getARTState()->numFailedOIs >= failART.OIsMinNum) {
-							if (failART.diagnoseUseCD4TestsConfirm)
-								patient->getCD4TestUpdater()->performMonthlyUpdates();
-							if (failART.diagnoseUseHVLTestsConfirm)
-								patient->getHVLTestUpdater()->performMonthlyUpdates();
+							if (failART.diagnoseCD4AssayToConfirm != SimContext::NOT_APPL){
+								performCD4Test(failART.diagnoseCD4AssayToConfirm, true);
+							}	
+							if (failART.diagnoseHVLAssayToConfirm != SimContext::NOT_APPL)
+								performHVLTest(failART.diagnoseHVLAssayToConfirm, true);
 						}
 					}
 				}
@@ -357,14 +375,15 @@ void ClinicVisitUpdater::performOIDetectionUpdates() {
 					if (isFailureOI) {
 						incrementARTFailedOIs();
 						if (patient->getARTState()->numFailedOIs >= failART.OIsMinNum) {
-							if (failART.diagnoseUseCD4TestsConfirm)
-								patient->getCD4TestUpdater()->performMonthlyUpdates();
-							if (failART.diagnoseUseHVLTestsConfirm)
-								patient->getHVLTestUpdater()->performMonthlyUpdates();
+							if (failART.diagnoseCD4AssayToConfirm != SimContext::NOT_APPL){
+								performCD4Test(failART.diagnoseCD4AssayToConfirm, true);
+							}	
+							if (failART.diagnoseHVLAssayToConfirm != SimContext::NOT_APPL){
+								performHVLTest(failART.diagnoseHVLAssayToConfirm, true);
+							}	
 						}
 					}
 				}
-
 			}
 		}
 	}
@@ -383,18 +402,28 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 		if (patient->getARTState()->currSTIState == SimContext::STI_STATE_NONE) {
 			SimContext::ART_FAIL_TYPE failType;
 			if (patient->getPedsState()->ageCategoryPediatrics>=SimContext::PEDS_AGE_LATE){
-				failType=evaluateFailARTPolicy();
+				failType = evaluateFailARTPolicy();
 			}
 			else{
-				failType=evaluateFailARTPolicyPeds();
+				failType = evaluateFailARTPolicyPeds();
 			}
 
 			if (failType != SimContext::ART_FAIL_NOT_FAILED) {
+				
 				setCurrARTObservedFailure(failType);
+				int artLineNum = patient->getARTState()->currRegimenNum;
+				double failCost = 0;
+				if(patient->getPedsState()->ageCategoryPediatrics >= SimContext::PEDS_AGE_LATE){
+					failCost = simContext->getTreatmentInputs()->failART[artLineNum].diagnoseAddCost;
+				}
+				else{
+					failCost = simContext->getPedsInputs()->failART[artLineNum].diagnoseAddCost;
+				}
+				incrementcostsARTObsvFailure(artLineNum, failCost);
 				if (patient->getGeneralState()->tracingEnabled) {
-					tracer->printTrace(1, "**%d ART %d FAIL OBSV BY %s;\n", patient->getGeneralState()->monthNum,
-						patient->getARTState()->currRegimenNum + 1,
-						SimContext::ART_FAIL_TYPE_STRS[patient->getARTState()->typeObservedFailure]);
+					tracer->printTrace(1, "**%d ART %d FAIL OBSV BY %s, $ %1.0lf;\n", patient->getGeneralState()->monthNum,
+						artLineNum + 1,
+						SimContext::ART_FAIL_TYPE_STRS[patient->getARTState()->typeObservedFailure], patient->getGeneralState()->costsDiscounted);
 				}
 			}
 		}
@@ -403,10 +432,19 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 			if (failType != SimContext::ART_FAIL_NOT_FAILED) {
 				setCurrSTIState(SimContext::STI_STATE_ENDPOINT);
 				setCurrARTObservedFailure(failType);
+				int artLineNum = patient->getARTState()->currRegimenNum;
+				double failCost = 0;
+				if(patient->getPedsState()->ageCategoryPediatrics >= SimContext::PEDS_AGE_LATE){
+					failCost = simContext->getTreatmentInputs()->failART[artLineNum].diagnoseAddCost;
+				}
+				else{
+					failCost = simContext->getPedsInputs()->failART[artLineNum].diagnoseAddCost;
+				}
+				incrementcostsARTObsvFailure(artLineNum, failCost);
 				if (patient->getGeneralState()->tracingEnabled) {
-					tracer->printTrace(1, "**%d ART %d STI ENDPOINT OBSV BY %s;\n", patient->getGeneralState()->monthNum,
-						patient->getARTState()->currRegimenNum + 1,
-						SimContext::ART_FAIL_TYPE_STRS[patient->getARTState()->typeObservedFailure]);
+					tracer->printTrace(1, "**%d ART %d STI ENDPOINT OBSV BY %s, $ %1.0lf;\n", patient->getGeneralState()->monthNum,
+						artLineNum + 1,
+						SimContext::ART_FAIL_TYPE_STRS[patient->getARTState()->typeObservedFailure], patient->getGeneralState()->costsDiscounted);
 				}
 			}
 		}
@@ -473,8 +511,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 			if (stopType == SimContext::ART_STOP_MAJ_TOX &&  nextLineAfterTox != SimContext::NOT_APPL){
 				if (simContext->getARTInputs(nextLineAfterTox))
 					setNextARTRegimen(true, nextLineAfterTox);
-			}
-			
+			}		
 		}
 		//Check to see if stopping is due to chronic tox and set the next line accordingly
 		if (stopType == SimContext::ART_STOP_CHRN_TOX){
@@ -491,60 +528,21 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				SimContext::ART_STOP_TYPE_STRS[patient->getARTState()->typeCurrStop]);
 		}
 
-		/** If no more lines are available, set the post-ART CD4/HVL testing interval */
+		/** If no more lines are available, set the off-ART CD4/HVL testing interval */
 		if (!patient->getARTState()->hasNextRegimenAvailable) {
-			int intervalCD4 = simContext->getTreatmentInputs()->CD4TestingIntervalPostART;
-			if (intervalCD4 != SimContext::NOT_APPL)
-				scheduleCD4Test(true, patient->getGeneralState()->monthNum + intervalCD4);
-			else
-				scheduleCD4Test(false);
-			int intervalHVL = simContext->getTreatmentInputs()->HVLTestingIntervalPostART;
-			if (intervalHVL != SimContext::NOT_APPL)
-				scheduleHVLTest(true, patient->getGeneralState()->monthNum + intervalHVL);
-			else
-				scheduleHVLTest(false);
+			scheduleCD4Test();
+			scheduleHVLTest();
 		}
 	}
 
-	//Restart CD4 Monitoring if it was turned off and patient has either observed fail or is stopping ART
-	if (simContext->getTreatmentInputs()->cd4MonitoringStopEnable && !patient->getMonitoringState()->CD4TestingAvailable){
+	//Restart CD4 Monitoring if it was paused and patient has either observed fail or is stopping ART
+	if (simContext->getClinicInputs()->cd4MonitoringStopEnable && patient->getMonitoringState()->CD4TestingPaused){
+		// TODO ask again about why it's not un-pausing CD4 montioring when they stop due to LTFU
 		if (hadObservedFailCurrMonth || stopType != SimContext::ART_STOP_NOT_STOPPED){
-			setCD4TestingAvailable(true);
+			setPauseCD4Testing(false);
 			/** Output tracing if enabled */
 			if (patient->getGeneralState()->tracingEnabled) {
-				tracer->printTrace(1, "**%d STARTING CD4 MONITORING;\n", patient->getGeneralState()->monthNum);
-			}
-
-			int testingInterval;
-			if (patient->getARTState()->hasNextRegimenAvailable) {
-				/** - If Patient has taken ART and is not on the last line of ART, use months on ART threshold to
-				//	determine testing interval */
-				int monthsOnART = patient->getGeneralState()->monthNum - patient->getARTState()->monthOfCurrRegimenStart;
-				if (monthsOnART < simContext->getTreatmentInputs()->testingIntervalARTMonthsThreshold)
-					testingInterval = simContext->getTreatmentInputs()->CD4TestingIntervalOnART[0];
-				else
-					testingInterval = simContext->getTreatmentInputs()->CD4TestingIntervalOnART[1];
-			}
-			else if (!patient->getARTState()->hasObservedFailure) {
-			/** - If Patient is on last ART line and has no yet been observed to fail, use months on ART
-			//	threshold to determine testing interval */
-				int monthsOnART = patient->getGeneralState()->monthNum - patient->getARTState()->monthOfCurrRegimenStart;
-				if (monthsOnART < simContext->getTreatmentInputs()->testingIntervalLastARTMonthsThreshold)
-					testingInterval = simContext->getTreatmentInputs()->CD4TestingIntervalOnLastART[0];
-				else
-					testingInterval = simContext->getTreatmentInputs()->CD4TestingIntervalOnLastART[1];
-			}
-			else {
-				/** - If Patient has failed last ART line, use post-ART testing interval */
-				testingInterval = simContext->getTreatmentInputs()->CD4TestingIntervalPostART;
-			}
-
-			/** Schedule the CD4 test if there should be a next one */
-			if (testingInterval != SimContext::NOT_APPL) {
-				scheduleCD4Test(true, patient->getGeneralState()->monthNum + testingInterval);
-			}
-			else {
-				scheduleCD4Test(false);
+				tracer->printTrace(1, "**%d RESTARTING CD4 MONITORING;\n", patient->getGeneralState()->monthNum);
 			}
 		}
 	}
@@ -562,10 +560,10 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 		// If returning to care and was on ART when lost, ART should be restarted
 		if ((patient->getMonitoringState()->currLTFUState == SimContext::LTFU_STATE_RETURNED && patient->getMonitoringState()->monthOfLTFUStateChange == patient->getGeneralState()->monthNum)){
 			rtcStart = true;
-		}
+		}	
 		// Check whether they should restart automatically due to RTC
 		if(rtcStart && !simContext->getLTFUInputs()->recheckARTStartPoliciesAtRTC && patient->getARTState()->hasNextRegimenAvailable &&
-		patient->getMonitoringState()->wasOnARTWhenLostToFollowUp) {
+			patient->getMonitoringState()->wasOnARTWhenLostToFollowUp) {
 			startNextART = true;
 		}
 		// If currently on STI interruption, evaluate STI restart criteria
@@ -595,7 +593,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 									hasNext = true;
 									nextRegimen = i;
 									break;
-								}	
+								}
 							}
 						}
 						setNextARTRegimen(hasNext, nextRegimen);
@@ -607,11 +605,34 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				}
 			}
 			else{
+				// Do the same checks for Peds patients - if the patient's next line has passed max month number to start ART parameter look for the next one which is still available this month 
+				if (patient->getARTState()->hasNextRegimenAvailable){
+					int artLineNum = patient->getARTState()->nextRegimenNum;
+					const SimContext::PedsInputs::ARTStartPolicy &startART = simContext->getPedsInputs()->startART;
+					if ((startART.maxMonthNum[artLineNum] != SimContext::NOT_APPL) &&
+						(patient->getGeneralState()->monthNum > startART.maxMonthNum[artLineNum])) {
+						bool hasNext = false;
+						int nextRegimen = SimContext::NOT_APPL;
+						for (int i = patient->getARTState()->nextRegimenNum + 1; i < SimContext::ART_NUM_LINES; i++) {
+							if (simContext->getARTInputs(i)) {
+								// Search for the next regimen which is still available to start this calendar month by checking for max mth number inputs
+								const SimContext::PedsInputs::ARTStartPolicy &startART = simContext->getPedsInputs()->startART;
+								if(startART.maxMonthNum[i] == SimContext::NOT_APPL ||
+								patient->getGeneralState()->monthNum <= startART.maxMonthNum[i]){
+									hasNext = true;
+									nextRegimen = i;
+									break;
+								}
+							}
+						}
+						setNextARTRegimen(hasNext, nextRegimen);
+					}
+				}
+
 				if (evaluateStartARTPolicyPeds()){
 					startNextART = true;
 				}
 			}
-
 		}
 	} // end if patient is not on ART
 
@@ -812,6 +833,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				// if this is their first success on the regimen, update the patient state to indicate that they have been successful on it, then update the CD4 envelopes if enabled
 				if (!patient->getARTState()->hadSuccessOnRegimen)
 					setSuccessfulARTRegimen();
+
 				if (!patient->getARTState()->overallCD4Envelope.isActive) {
 					setCD4EnvelopeRegimen(SimContext::ENVL_CD4_OVERALL, currRegimen);
 					setCD4EnvelopeSlope(SimContext::ENVL_CD4_OVERALL, cd4Slope);
@@ -923,34 +945,48 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 		}
 		setNextARTRegimen(hasNext, nextRegimen);
 
-		/** If CD4/HVL tests should happen at ART init, trigger them here if they have not yet occurred */
-		if (simContext->getTreatmentInputs()->numARTInitialCD4Tests > 0) {
-			patient->getCD4TestUpdater()->performMonthlyUpdates();
-		}
-		if (simContext->getTreatmentInputs()->numARTInitialHVLTests > 0) {
-			patient->getHVLTestUpdater()->performMonthlyUpdates();
-		}
+		/** Clear pending test results and old follow up HVL test scheduling */
+		clearCD4HVLPendingTests();
 
-		/** Set the on-ART CD4/HVL testing intervals */
-		int intervalCD4 = SimContext::NOT_APPL;
-		if (patient->getARTState()->hasNextRegimenAvailable)
-			intervalCD4 = simContext->getTreatmentInputs()->CD4TestingIntervalOnART[0];
-		else
-			intervalCD4 = simContext->getTreatmentInputs()->CD4TestingIntervalOnLastART[0];
-		if (intervalCD4 != SimContext::NOT_APPL)
-			scheduleCD4Test(true, patient->getGeneralState()->monthNum + intervalCD4);
-		else
-			scheduleCD4Test(false);
-		int intervalHVL = SimContext::NOT_APPL;
-		if (patient->getARTState()->hasNextRegimenAvailable)
-			intervalHVL = simContext->getTreatmentInputs()->HVLTestingIntervalOnART[0];
-		else
-			intervalHVL = simContext->getTreatmentInputs()->HVLTestingIntervalOnLastART[0];
-		if (intervalHVL != SimContext::NOT_APPL)
-			scheduleHVLTest(true, patient->getGeneralState()->monthNum + intervalHVL);
-		else
-			scheduleHVLTest(false);
-	} //end if (startNextART)
+		/** Set the on-ART CD4/HVL testing intervals for the new regimen */
+		int monthsSinceLinkage = patient->getGeneralState()->monthNum - patient->getMonitoringState()->monthOfLinkage;
+        int t = getTimeCatCD4HVLTesting(monthsSinceLinkage);
+
+        if (t != SimContext::NOT_APPL){
+			int cd4Interval = simContext->getClinicInputs()->cd4TestIntervalPreThreshold[t];
+			bool hasRecentCD4 = false;
+
+			if(patient->getPedsState()->ageCategoryCD4Metric == SimContext::CD4_ABSOLUTE){
+				if(patient->getMonitoringState()->hasObservedCD4 && patient->getGeneralState()->monthNum - patient->getMonitoringState()->monthOfObservedCD4 <= cd4Interval){
+					hasRecentCD4 = true;
+				}
+			}
+			else if(patient->getMonitoringState()->hasObservedCD4Percentage && patient->getGeneralState()->monthNum - patient->getMonitoringState()->monthOfObservedCD4Percentage <= cd4Interval){
+				hasRecentCD4 = true; 
+			}
+			//test immediately if no test scheduled or no observed CD4
+			bool testCD4Now = !patient->getMonitoringState()->hasScheduledCD4Test ||
+                              !hasRecentCD4;
+            
+            bool testHVLNow = !patient->getMonitoringState()->hasScheduledHVLTest ||
+                              !(patient->getMonitoringState()->hasObservedHVLStrata &&
+                               (patient->getGeneralState()->monthNum - patient->getMonitoringState()->monthOfObservedHVLStrata
+                                	<= simContext->getClinicInputs()->hvlTestIntervalPreThreshold[t]));
+
+			if (patient->getGeneralState()->tracingEnabled){
+                tracer->printTrace(1,"  %d Updating testing schedule for new ART, Test CD4 now? %s, Test HVL now? %s\n", patient->getGeneralState()->monthNum, testCD4Now? "YES":"NO", testHVLNow? "YES":"NO");
+            }
+            scheduleCD4Test(testCD4Now);
+            scheduleHVLTest(testHVLNow);
+        }
+
+		/** Pause CD4 testing */
+        if (simContext->getClinicInputs()->extraTests[patient->getARTState()->currRegimenNum].pauseRoutineCD4Monitoring)
+            setPauseCD4Testing(true);
+        /** Pause HVL testing */
+        if (simContext->getClinicInputs()->extraTests[patient->getARTState()->currRegimenNum].pauseRoutineHVLMonitoring)
+            setPauseHVLTesting(true);
+	}//end starting a new ART regimen 
 
 	/** Set the initial ART subregimen or determine if the subregimen needs to be switched */
 	if (patient->getARTState()->isOnART) {
@@ -1059,19 +1095,20 @@ bool ClinicVisitUpdater::evaluateStartARTPolicy() {
 	/** Evaluate the CD4 only criteria */
 	if (patient->getMonitoringState()->hasObservedCD4){
 		double observedCD4 = patient->getMonitoringState()->currObservedCD4;
+	
 		if((observedCD4 >= startART.CD4BoundsOnly[SimContext::LOWER_BOUND]) &&
-			(observedCD4 <= startART.CD4BoundsOnly[SimContext::UPPER_BOUND])) {
-				return true;
-		}
+		(observedCD4 <= startART.CD4BoundsOnly[SimContext::UPPER_BOUND])) {
+			return true;
+		}	
 	}
 
 	/** Evaluate the HVL strata only criteria */
 	if(patient->getMonitoringState()->hasObservedHVLStrata){
 		SimContext::HVL_STRATA observedHVL = patient->getMonitoringState()->currObservedHVLStrata;
 		if ((observedHVL >= startART.HVLBoundsOnly[SimContext::LOWER_BOUND]) &&
-		(observedHVL <= startART.HVLBoundsOnly[SimContext::UPPER_BOUND])) {
+			(observedHVL <= startART.HVLBoundsOnly[SimContext::UPPER_BOUND])) {
 			return true;
-		}
+		}	
 		/** Evaluate the CD4 and HVL combined criteria */
 		if (patient->getMonitoringState()->hasObservedCD4){
 			double observedCD4 = patient->getMonitoringState()->currObservedCD4;
@@ -1081,7 +1118,7 @@ bool ClinicVisitUpdater::evaluateStartARTPolicy() {
 			(observedHVL >= startART.HVLBoundsWithCD4[SimContext::LOWER_BOUND]) &&
 			(observedHVL <= startART.HVLBoundsWithCD4[SimContext::UPPER_BOUND])) {
 				return true;
-			}
+			}	
 		}	
 	}
 
@@ -1105,7 +1142,7 @@ bool ClinicVisitUpdater::evaluateStartARTPolicy() {
 						return true;
 				}
 			}
-		}
+		}	
 	}
 
 	return false;
@@ -1155,7 +1192,7 @@ bool ClinicVisitUpdater::evaluateStartARTPolicyPeds() {
 		(observedCD4Perc <= startART.CD4PercBounds[cd4AgeCategory][artLineNum][SimContext::UPPER_BOUND])) {
 
 			return true;
-		}
+		}	
 	}
 
 	/** Evaluate the HVL strata only criteria */
@@ -1163,9 +1200,9 @@ bool ClinicVisitUpdater::evaluateStartARTPolicyPeds() {
 	if (patient->getMonitoringState()->hasObservedHVLStrata){
 		SimContext::HVL_STRATA observedHVL = patient->getMonitoringState()->currObservedHVLStrata;
 		if((observedHVL >= startART.HVLBounds[artLineNum][SimContext::LOWER_BOUND]) &&
-			(observedHVL <= startART.HVLBounds[artLineNum][SimContext::UPPER_BOUND])) {
-	
-				return true;
+		(observedHVL <= startART.HVLBounds[artLineNum][SimContext::UPPER_BOUND])) {
+
+			return true;
 		}
 	}
 
@@ -1190,43 +1227,42 @@ bool ClinicVisitUpdater::evaluateStartARTPolicyPeds() {
 SimContext::ART_FAIL_TYPE ClinicVisitUpdater::evaluateFailARTPolicy() {
 	int artLineNum = patient->getARTState()->currRegimenNum;
 	const SimContext::TreatmentInputs::ARTFailPolicy &failART = simContext->getTreatmentInputs()->failART[artLineNum];
-
 	/** check for clinical (OI based) failure */
 	if (patient->getARTState()->numFailedOIs >= failART.OIsMinNum) {
-		if (failART.diagnoseUseHVLTestsConfirm) {
-			/** If using confirmatory HVL testing, also verify that this criteria has been met */
-			if (patient->getARTState()->numFailedHVLTests >= failART.diagnoseNumTestsConfirm)
+		// If using confirmatory HVL testing verify whether this criterion has been met */
+		if (failART.diagnoseHVLAssayToConfirm != SimContext::NOT_APPL) {
+			if (patient->getARTState()->numFailedHVLTests >= failART.diagnoseNumTestsConfirm){
 				return SimContext::ART_FAIL_CLINICAL;
+			}
 		}
-		if (failART.diagnoseUseCD4TestsConfirm) {
-			// If using confirmatory CD4 testing, also verify that this criteria has been met */
-			if (patient->getARTState()->numFailedCD4Tests >= failART.diagnoseNumTestsConfirm)
+		// If using confirmatory CD4 testing verify whether this criterion has been met */
+		if (failART.diagnoseCD4AssayToConfirm != SimContext::NOT_APPL){
+            if (patient->getARTState()->numFailedCD4Tests >= failART.diagnoseNumTestsConfirm){
 				return SimContext::ART_FAIL_CLINICAL;
+			}
 		}
-		if (!failART.diagnoseUseHVLTestsConfirm && !failART.diagnoseUseCD4TestsConfirm) {
-			// No confirmatory testing, return clinical failure
+		// If no confirmatory tests are required, diagnosis of clinical failure is complete
+		if (failART.diagnoseHVLAssayToConfirm == SimContext::NOT_APPL && failART.diagnoseCD4AssayToConfirm == SimContext::NOT_APPL){
 			return SimContext::ART_FAIL_CLINICAL;
 		}
 	}
-
 	/** check for immunologic failure */
 	if (patient->getARTState()->numFailedCD4Tests >= failART.diagnoseNumTestsFail) {
-		if (failART.diagnoseUseHVLTestsConfirm) {
-			/** If using confirmatory HVL testing, also verify that this criteria has been met */
-			if (patient->getARTState()->numFailedHVLTests >= failART.diagnoseNumTestsConfirm)
+		// If using confirmatory HVL testing verify whether this criterion has also been met */
+		if (failART.diagnoseHVLAssayToConfirm != SimContext::NOT_APPL) {
+			if (patient->getARTState()->numFailedHVLTests >= failART.diagnoseNumTestsConfirm){
 				return SimContext::ART_FAIL_IMMUNOLOGIC;
+			}
 		}
-		else {
-			// No confirmatory testing, return immunologic failure
+		// No confirmatory testing, return immunologic failure
+		else{
 			return SimContext::ART_FAIL_IMMUNOLOGIC;
 		}
 	}
-
 	/** check for virologic failure */
 	if (patient->getARTState()->numFailedHVLTests >= failART.diagnoseNumTestsFail) {
 		return SimContext::ART_FAIL_VIROLOGIC;
 	}
-
 	return SimContext::ART_FAIL_NOT_FAILED;
 } /* end evaluateFailARTPolicy */
 
@@ -1240,31 +1276,34 @@ SimContext::ART_FAIL_TYPE ClinicVisitUpdater::evaluateFailARTPolicyPeds() {
 
 	/** check for clinical (OI based) failure */
 	if (patient->getARTState()->numFailedOIs >= failART.OIsMinNum) {
-		if (failART.diagnoseUseHVLTestsConfirm) {
-			/** If using confirmatory HVL testing, also verify that this criteria has been met */
-			if (patient->getARTState()->numFailedHVLTests >= failART.diagnoseNumTestsConfirm)
+		// If using confirmatory HVL testing verify whether this criterion has also been met */
+		if (failART.diagnoseHVLAssayToConfirm != SimContext::NOT_APPL) {
+			if (patient->getARTState()->numFailedHVLTests >= failART.diagnoseNumTestsConfirm){
 				return SimContext::ART_FAIL_CLINICAL;
+			}
 		}
-		if (failART.diagnoseUseCD4TestsConfirm) {
-			// If using confirmatory CD4 testing, also verify that this criteria has been met */
-			if (patient->getARTState()->numFailedCD4Tests >= failART.diagnoseNumTestsConfirm)
+		// If using confirmatory CD4 testing verify whether this criterion has also been met */
+		if (failART.diagnoseCD4AssayToConfirm != SimContext::NOT_APPL){
+            if (patient->getARTState()->numFailedCD4Tests >= failART.diagnoseNumTestsConfirm){
 				return SimContext::ART_FAIL_CLINICAL;
+			}
 		}
-		if (!failART.diagnoseUseHVLTestsConfirm && !failART.diagnoseUseCD4TestsConfirm) {
-			// No confirmatory testing, return clinical failure
+		// If no confirmatory tests are required, diagnosis of clinical failure is complete
+		if (failART.diagnoseHVLAssayToConfirm == SimContext::NOT_APPL && failART.diagnoseCD4AssayToConfirm == SimContext::NOT_APPL){
 			return SimContext::ART_FAIL_CLINICAL;
 		}
 	}
 
 	/** check for immunologic failure */
 	if (patient->getARTState()->numFailedCD4Tests >= failART.diagnoseNumTestsFail) {
-		if (failART.diagnoseUseHVLTestsConfirm) {
-			/** If using confirmatory HVL testing, also verify that this criteria has been met */
-			if (patient->getARTState()->numFailedHVLTests >= failART.diagnoseNumTestsConfirm)
+		// If using confirmatory HVL testing verify whether this criterion has also been met */
+		if (failART.diagnoseHVLAssayToConfirm != SimContext::NOT_APPL) {
+			if (patient->getARTState()->numFailedHVLTests >= failART.diagnoseNumTestsConfirm){
 				return SimContext::ART_FAIL_IMMUNOLOGIC;
+			}
 		}
-		else {
-			// No confirmatory testing, return immunologic failure
+		// No confirmatory testing, return immunologic failure
+		else{
 			return SimContext::ART_FAIL_IMMUNOLOGIC;
 		}
 	}
@@ -1436,7 +1475,7 @@ bool ClinicVisitUpdater::evaluateSTIInitialStopPolicy() {
 		if((observedCD4 >= policy.CD4BoundsOnly[SimContext::LOWER_BOUND]) &&
 		(observedCD4 <= policy.CD4BoundsOnly[SimContext::UPPER_BOUND])) {
 			return true;
-		}
+		}	
 	}
 
 	/** Evaluate the HVL strata only criteria */
@@ -1445,8 +1484,8 @@ bool ClinicVisitUpdater::evaluateSTIInitialStopPolicy() {
 		if((observedHVL >= policy.HVLBoundsOnly[SimContext::LOWER_BOUND]) &&
 		(observedHVL <= policy.HVLBoundsOnly[SimContext::UPPER_BOUND])) {
 			return true;
-		}
-
+		}	
+	
 		/** Evaluate the CD4 and HVL combined criteria */
 		if (patient->getMonitoringState()->hasObservedCD4){
 			double observedCD4 = patient->getMonitoringState()->currObservedCD4;
@@ -1456,7 +1495,7 @@ bool ClinicVisitUpdater::evaluateSTIInitialStopPolicy() {
 			(observedHVL >= policy.HVLBoundsWithCD4[SimContext::LOWER_BOUND]) &&
 			(observedHVL <= policy.HVLBoundsWithCD4[SimContext::UPPER_BOUND])) {
 				return true;
-			}
+			}	
 		}	
 	}
 
@@ -1475,12 +1514,12 @@ bool ClinicVisitUpdater::evaluateSTIInitialStopPolicy() {
 		double observedCD4 = patient->getMonitoringState()->currObservedCD4;
 		if ((observedCD4 >= policy.CD4BoundsWithOIs[SimContext::LOWER_BOUND]) &&
 			(observedCD4 <= policy.CD4BoundsWithOIs[SimContext::UPPER_BOUND])) {
-			for (int i = 0; i < SimContext::OI_NUM; i++) {
-				if (policy.OIHistoryWithCD4[i] && (patient->getMonitoringState()->numObservedOIsTotal[i] > 0)) {
-					return true;
+				for (int i = 0; i < SimContext::OI_NUM; i++) {
+					if (policy.OIHistoryWithCD4[i] && (patient->getMonitoringState()->numObservedOIsTotal[i] > 0)) {
+						return true;
+					}
 				}
-			}
-		}
+			}	
 	}
 
 	return false;
@@ -1503,9 +1542,9 @@ SimContext::ART_FAIL_TYPE ClinicVisitUpdater::evaluateSTIEndpointPolicy() {
 	if (patient->getMonitoringState()->hasObservedCD4){
 		double observedCD4 = patient->getMonitoringState()->currObservedCD4;
 		if((observedCD4 >= policy.CD4BoundsOnly[SimContext::LOWER_BOUND]) &&
-		   (observedCD4 <= policy.CD4BoundsOnly[SimContext::UPPER_BOUND])) {
+		(observedCD4 <= policy.CD4BoundsOnly[SimContext::UPPER_BOUND])) {
 			return SimContext::ART_FAIL_IMMUNOLOGIC;
-		}
+		}	
 	}
 
 	/** Evaluate the HVL strata only criteria */
@@ -1514,17 +1553,17 @@ SimContext::ART_FAIL_TYPE ClinicVisitUpdater::evaluateSTIEndpointPolicy() {
 		if((observedHVL >= policy.HVLBoundsOnly[SimContext::LOWER_BOUND]) &&
 		(observedHVL <= policy.HVLBoundsOnly[SimContext::UPPER_BOUND])) {
 			return SimContext::ART_FAIL_VIROLOGIC;
-		}
+		}	
 		/** Evaluate the CD4 and HVL combined criteria */
 		if (patient->getMonitoringState()->hasObservedCD4){
 			double observedCD4 = patient->getMonitoringState()->currObservedCD4;
 			if((observedCD4 >= policy.CD4BoundsWithHVL[SimContext::LOWER_BOUND]) &&
-			(observedCD4 <= policy.CD4BoundsWithHVL[SimContext::UPPER_BOUND]) &&
-			patient->getMonitoringState()->hasObservedHVLStrata &&
-			(observedHVL >= policy.HVLBoundsWithCD4[SimContext::LOWER_BOUND]) &&
-			(observedHVL <= policy.HVLBoundsWithCD4[SimContext::UPPER_BOUND])) {
-				return SimContext::ART_FAIL_VIROLOGIC;
-			}
+				(observedCD4 <= policy.CD4BoundsWithHVL[SimContext::UPPER_BOUND]) &&
+				patient->getMonitoringState()->hasObservedHVLStrata &&
+				(observedHVL >= policy.HVLBoundsWithCD4[SimContext::LOWER_BOUND]) &&
+				(observedHVL <= policy.HVLBoundsWithCD4[SimContext::UPPER_BOUND])) {
+					return SimContext::ART_FAIL_VIROLOGIC;
+			}	
 		}
 	}
 
@@ -1548,7 +1587,7 @@ SimContext::ART_FAIL_TYPE ClinicVisitUpdater::evaluateSTIEndpointPolicy() {
 					return SimContext::ART_FAIL_CLINICAL;
 				}
 			}
-		}
+		}	
 	}
 
 	return SimContext::ART_FAIL_NOT_FAILED;
@@ -1566,16 +1605,16 @@ bool ClinicVisitUpdater::evaluateSTIRestartPolicy() {
 		if((observedCD4 >= simContext->getSTIInputs()->ARTRestartCD4Bounds[artLineNum][SimContext::LOWER_BOUND]) &&
 		(observedCD4 <= simContext->getSTIInputs()->ARTRestartCD4Bounds[artLineNum][SimContext::UPPER_BOUND])) {
 			return true;
-		}
+		}	
 	}
 
 	/** Evaluate the HVL strata only criteria */
 	if (patient->getMonitoringState()->hasObservedHVLStrata){
 		SimContext::HVL_STRATA observedHVL = patient->getMonitoringState()->currObservedHVLStrata;
 		if((observedHVL >= simContext->getSTIInputs()->ARTRestartHVLBounds[artLineNum][SimContext::LOWER_BOUND]) &&
-		(observedHVL <= simContext->getSTIInputs()->ARTRestartHVLBounds[artLineNum][SimContext::UPPER_BOUND])) {
-			return true;
-		}
+			(observedHVL <= simContext->getSTIInputs()->ARTRestartHVLBounds[artLineNum][SimContext::UPPER_BOUND])) {
+				return true;
+		}	
 	}
 
 	return false;
@@ -1602,7 +1641,7 @@ bool ClinicVisitUpdater::evaluateSTISubsequentStopPolicy() {
 		}
 	}
 
-	/** Evaluate the HVL strata only criteria */
+	/** Evaluate the HVL strata only criteria */	
 	if (patient->getMonitoringState()->hasObservedHVLStrata) {
 		SimContext::HVL_STRATA observedHVL = patient->getMonitoringState()->currObservedHVLStrata;
 		if ((simContext->getSTIInputs()->ARTRestopHVLBounds[artLineNum][SimContext::UPPER_BOUND] != SimContext::NOT_APPL) &&
@@ -1640,7 +1679,7 @@ void ClinicVisitUpdater::performProphProgramUpdates() {
 				continue;
 
 			double randNum = CepacUtil::getRandomDouble(60150, patient);
-			if (randNum < simContext->getTreatmentInputs()->probSwitchSecondaryProph[i]) {
+			if (randNum < simContext->getClinicInputs()->probSwitchSecondaryProph[i]) {
 				if (patient->getProphState()->isOnProph[i]) {
 					// Stop the current proph
 					SimContext::PROPH_TYPE prophType = patient->getProphState()->currProphType[i];

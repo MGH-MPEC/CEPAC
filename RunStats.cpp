@@ -469,6 +469,10 @@ void RunStats::initInitialDistributions() {
 	}
 	initialDistributions.sumInitialAgeMonths = 0;
 	initialDistributions.averageInitialAgeMonths = 0;
+	initialDistributions.highestInitialAgeMonths = DBL_MIN;
+	initialDistributions.lowestInitialAgeMonths = DBL_MAX;
+	initialDistributions.ageMonthsSumSquares = 0;
+	initialDistributions.initialAgeMonthsStdDev = 0;
 	initialDistributions.numMalePatients = 0;
 	initialDistributions.numFemalePatients = 0;
 	for (int i = 0; i < SimContext::OI_NUM; i++) {
@@ -701,19 +705,23 @@ void RunStats::initOverallCosts() {
 	overallCosts.directCostsART = 0;
 	overallCosts.costsARTInit = 0;
 	overallCosts.costsARTMonthly = 0;
+	overallCosts.costsARTObsvFailure = 0;
 	for (int j = 0; j < SimContext::NUM_DISCOUNT_RATES; j++){
 		overallCosts.directCostsARTMultDisc[j] = 0;
 		overallCosts.costsARTInitMultDisc[j] = 0;
 		overallCosts.costsARTMonthlyMultDisc[j] = 0;
+		overallCosts.costsARTObsvFailureMultDisc[j] = 0;
 	}
 	for (int i = 0; i < SimContext::ART_NUM_LINES; i++) {
 		overallCosts.directCostsARTLine[i] = 0;
 		overallCosts.costsARTInitLine[i] = 0;
 		overallCosts.costsARTMonthlyLine[i] = 0;
+		overallCosts.costsARTObsvFailureLine[i] = 0;
 		for (int j = 0; j < SimContext::NUM_DISCOUNT_RATES; j++){
 			overallCosts.directCostsARTLineMultDisc[i][j] = 0;
 			overallCosts.costsARTInitLineMultDisc[i][j] = 0;
 			overallCosts.costsARTMonthlyLineMultDisc[i][j] = 0;
+			overallCosts.costsARTObsvFailureLineMultDisc[i][j] = 0;
 		}
 	}
 	overallCosts.costsHIVPositive = 0;
@@ -726,6 +734,20 @@ void RunStats::initOverallCosts() {
 	for (int j = 0; j < SimContext::NUM_DISCOUNT_RATES; j++){
 		overallCosts.costsCD4TestingMultDisc[j] = 0;
 		overallCosts.costsHVLTestingMultDisc[j] = 0;
+	}
+
+	for (int i = 0; i < SimContext::CD4_TESTS_NUM; i++){
+		overallCosts.CD4AssayCosts[i] = 0;
+		for (int j = 0; j < SimContext::NUM_DISCOUNT_RATES; j++){
+			overallCosts.CD4AssayCostsMultDisc[i][j] = 0;
+		}	
+	}
+
+	for (int i = 0; i < SimContext::HVL_TESTS_NUM; i++){
+		overallCosts.HVLAssayCosts[i] = 0;
+		for (int j = 0; j < SimContext::NUM_DISCOUNT_RATES; j++){
+			overallCosts.HVLAssayCostsMultDisc[i][j] = 0;
+		}	
 	}
 
 	for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
@@ -1521,6 +1543,14 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 	currTime->observedHVLMean = 0;
 	currTime->observedHVLSumSquares = 0;
 	currTime->observedHVLStdDev = 0;
+
+	for (int i = 0; i < SimContext::CD4_TESTS_NUM; i++){
+		currTime->numCD4TestsPerformed[i] = 0;
+	}
+	for (int i = 0; i < SimContext::HVL_TESTS_NUM; i++){
+		currTime->numHVLTestsPerformed[i] = 0;
+	}
+
 	for (int i = 0; i < SimContext::CD4_NUM_STRATA; i++) {
 		for (int j = 0; j < SimContext::ART_NUM_STATES; j++) {
 			currTime->trueCD4ARTDistribution[j][i] = 0;
@@ -1562,6 +1592,10 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 	for (int i = 0; i < SimContext::ART_EFF_NUM_TYPES; i++) {
 		currTime->numARTEfficacyState[i] = 0;
 	}
+	currTime->numClinicVisits = 0;
+	for (int i = 0; i < SimContext::EMERGENCY_TYPE_NUM; i++){
+		currTime->numEmergencyClinicVisits[i] = 0;
+	}	
 	currTime->numWithoutOIHistory = 0;
 	currTime->numPrimaryOIsTotal = 0;
 	currTime->numSecondaryOIsTotal = 0;
@@ -1594,6 +1628,12 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 		for (int j = 0; j < SimContext::HIV_CARE_NUM; j++)
 			currTime->numDeathsTypeCare[i][j]=0;
 	}
+	for(int i = 0; i < SimContext::CD4_TESTS_NUM; i++){
+		currTime->costsCD4AssayNum[i] = 0;
+	}
+	for(int i = 0; i < SimContext::HVL_TESTS_NUM; i++){
+		currTime->costsHVLAssayNum[i] = 0;
+	}
 	currTime->costsCD4Testing = 0;
 	currTime->costsHVLTesting = 0;
 	currTime->costsClinicVisits = 0;
@@ -1609,8 +1649,6 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 	currTime->costsEIDMisc = 0;
 	currTime->costsInterventionStartup = 0;
 	currTime->costsInterventionMonthly = 0;
-
-
 
 	currTime->totalMonthlyCohortCosts = 0;
 	currTime->totalMonthlyTBCohortCosts = 0;
@@ -1957,8 +1995,10 @@ void RunStats::finalizeSurvivalStats() {
 /** \brief finalizeInitialDistributions calculates aggregate statistics for the InitialDistributions object */
 void RunStats::finalizeInitialDistributions() {
 	/** Finalize initial distribution stats */
-	if (popSummary.numCohortsHIVPositive > 0)
+	if (popSummary.numCohortsHIVPositive > 0){
 		initialDistributions.averageInitialAgeMonths = initialDistributions.sumInitialAgeMonths / popSummary.numCohortsHIVPositive;
+		initialDistributions.initialAgeMonthsStdDev = sqrt(initialDistributions.ageMonthsSumSquares / popSummary.numCohortsHIVPositive - initialDistributions.averageInitialAgeMonths * initialDistributions.averageInitialAgeMonths);
+	}
 } /* end finalizeInitialDistributions */
 
 /** \brief finalizeCHRMsStats calculates aggregate statistics for the CHRMsStats object */
@@ -2126,10 +2166,12 @@ void RunStats::finalizeOverallCosts() {
 	for (int i = 0; i < SimContext::ART_NUM_LINES; i++) {
 		overallCosts.costsARTInit += overallCosts.costsARTInitLine[i];
 		overallCosts.costsARTMonthly += overallCosts.costsARTMonthlyLine[i];
+		overallCosts.costsARTObsvFailure += overallCosts.costsARTObsvFailureLine[i];
 		for (int j = 0; j < SimContext::NUM_DISCOUNT_RATES; j++){
 			overallCosts.directCostsARTMultDisc[j] += overallCosts.directCostsARTLineMultDisc[i][j];
 			overallCosts.costsARTInitMultDisc[j] += overallCosts.costsARTInitLineMultDisc[i][j];
 			overallCosts.costsARTMonthlyMultDisc[j] += overallCosts.costsARTMonthlyLineMultDisc[i][j];
+			overallCosts.costsARTObsvFailureMultDisc[j] += overallCosts.costsARTObsvFailureLineMultDisc[i][j];
 		}
 	}
 	overallCosts.costsHIVPositive = overallCosts.costsHIVState[SimContext::HIV_ID_UNID] + overallCosts.costsHIVState[SimContext::HIV_ID_IDEN];
@@ -2513,6 +2555,8 @@ void RunStats::writePopulationSummary() {
 	fprintf(statsFile, "%s)\n[Program version %s, build %s]", popSummary.runTime.c_str(),
 		CepacUtil::CEPAC_VERSION_STRING, CepacUtil::CEPAC_EXECUTABLE_COMPILED_DATE);
 
+
+
 	//Print out costs and LMs for multiple discount factors
 	if (simContext->getRunSpecsInputs()->enableMultipleDiscountRates){
 		for (i = 0; i < simContext->NUM_DISCOUNT_RATES; i++){
@@ -2579,7 +2623,7 @@ void RunStats::writeHIVScreening() {
 	fprintf(statsFile, "\t\tHIV- Cases (Preval):\t%lu", hivScreening.numHIVNegativeAtInit);
 	fprintf(statsFile, "\n\tIncidence");
 	fprintf(statsFile, "\n\t\tTotal\tNever PrEP\tPrEP Dropout When Infected\tPrEP Stopped Due to Age When Infected\tOn PrEP When Infected");
-	fprintf(statsFile, "\n\tHIV+ Cases (Incident):\t%d\t%d\t%d\t%d\t%d", 
+	fprintf(statsFile, "\n\tHIV+ Cases (Incident):\t%1u\t%1u\t%1u\t%1u\t%1u", 
 	hivScreening.numIncidentCases, 
 	hivScreening.numIncidentCasesByPrEPState[SimContext::HIV_POS_NEVER_PREP], 
 	hivScreening.numIncidentCasesByPrEPState[SimContext::HIV_POS_PREP_DROPOUT], 
@@ -2611,6 +2655,8 @@ void RunStats::writeHIVScreening() {
 	fprintf(statsFile, "\n\t\tFalse Positive\tFalse Positive Linked");
 	fprintf(statsFile, "\n\tLife Months\t%1.0lf\t%1.0lf", hivScreening.LMsFalsePositive, hivScreening.LMsFalsePositiveLinked);
 	
+	
+
 	fprintf(statsFile, "\n\t");
 	for (i = 0; i < SimContext::HIV_EXT_INF_NUM; ++i)
 		fprintf(statsFile, "\t%s", SimContext::HIV_EXT_INF_STRS[(i+1)%SimContext::HIV_EXT_INF_NUM ]);
@@ -3014,8 +3060,8 @@ void RunStats::writeInitialDistributions() {
 		initialDistributions.numPatientsHVLLevel[SimContext::HVL_VLO],
 		initialDistributions.numPatientsHVLSetpointLevel[SimContext::HVL_VLO] );
 
-	fprintf(statsFile,"\n\tAvg Init Age(Mths): \t%1.0lf \n\tMale Patients: \t%1ld \t\tFemale Patients: \t%1ld\n\t",
-		initialDistributions.averageInitialAgeMonths,
+	fprintf(statsFile,"\n\tAvg Init Age(Mths): \t%1.2lf \t\tInit Age SD(Mths): \t%1.2lf \t\tInit Age Min(Mths): \t%1.0lf \t\tInit Age Max(Mths): \t%1.0lf\n\tMale Patients: \t%1ld \t\tFemale Patients: \t%1ld\n\t",
+		initialDistributions.averageInitialAgeMonths, initialDistributions.initialAgeMonthsStdDev, initialDistributions.lowestInitialAgeMonths, initialDistributions.highestInitialAgeMonths,
 		initialDistributions.numMalePatients, initialDistributions.numFemalePatients);
 	for (i = 0; i < SimContext::OI_NUM; ++i)
 		fprintf(statsFile," \t%s", SimContext::OI_STRS[i]);
@@ -3603,6 +3649,14 @@ void RunStats::writeOverallCosts() {
 			}
 			fprintf(statsFile,"\t%1.0lf", overallCosts.costsARTMonthlyMultDisc[j]);
 		}
+		for (j = 0; j < simContext->NUM_DISCOUNT_RATES; j++){
+		    fprintf(statsFile,"\n\tART Failure Diagnosis Costs:");
+		    fprintf(statsFile,"\t%1.2lf", pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],12.0)-1);
+			for (i = 0; i < SimContext::ART_NUM_LINES; ++i) {
+			    fprintf(statsFile," \t%1.0lf", overallCosts.costsARTObsvFailureLineMultDisc[i][j]);
+			}
+			fprintf(statsFile,"\t%1.0lf", overallCosts.costsARTObsvFailureMultDisc[j]);
+		}
 	}
 	else{
 		for (i = 0; i < SimContext::ART_NUM_LINES; ++i)
@@ -3625,21 +3679,62 @@ void RunStats::writeOverallCosts() {
 		    fprintf(statsFile," \t%1.0lf", overallCosts.costsARTMonthlyLine[i]);
 		}
 	    fprintf(statsFile,"\t%1.0lf", overallCosts.costsARTMonthly);
-
+		fprintf(statsFile,"\n\tART Failure Diagnosis Costs:");
+		for (i = 0; i < SimContext::ART_NUM_LINES; ++i) {
+		    fprintf(statsFile," \t%1.0lf", overallCosts.costsARTObsvFailureLine[i]);
+		}
+	    fprintf(statsFile,"\t%1.0lf", overallCosts.costsARTObsvFailure);
 	}
 
 	// Other misc costs
 	if (simContext->getRunSpecsInputs()->enableMultipleDiscountRates){
-		fprintf(statsFile,"\n\t\tDiscountFactor\tCD4 Tests \tHVL Tests");
+		fprintf(statsFile,"\n\t\tDiscountFactor");
+		for( j = 0; j < SimContext::CD4_TESTS_NUM; j ++){
+			fprintf(statsFile," \tAssay %d", j);
+		}
+		fprintf(statsFile," \tTotal");
+		fprintf(statsFile, "\t\t\t");
+		fprintf(statsFile,"\tDiscountFactor");
+		for( j = 0; j < SimContext::HVL_TESTS_NUM; j ++){
+			fprintf(statsFile," \tAssay %d", j);
+		}
+		fprintf(statsFile," \tTotal");
 		for (j = 0; j < simContext->NUM_DISCOUNT_RATES; j++){
-		    fprintf(statsFile,"\n\tTesting Costs:\t%1.2lf\t%1.0lf \t%1.0lf",
-		    		pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],12.0)-1,overallCosts.costsCD4TestingMultDisc[j], overallCosts.costsHVLTestingMultDisc[j]);
+		    fprintf(statsFile,"\n\tCD4 Test Costs:\t%1.2lf",
+		    		pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],12.0)-1);
+			for( i = 0; i < SimContext::CD4_TESTS_NUM; i ++){
+				fprintf(statsFile,"\t%1.0lf", overallCosts.CD4AssayCostsMultDisc[i][j]);
+			}
+			fprintf(statsFile,"\t%1.0lf", overallCosts.costsCD4TestingMultDisc[j]);
+			fprintf(statsFile, "\t\t\tHVL Test Costs:\t%1.2lf",
+		    		pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],12.0)-1);
+			for( i = 0; i < SimContext::HVL_TESTS_NUM; i ++){
+				fprintf(statsFile,"\t%1.0lf", overallCosts.HVLAssayCostsMultDisc[i][j]);
+			}
+			fprintf(statsFile,"\t%1.0lf", overallCosts.costsHVLTestingMultDisc[j]);
 		}
 	}
 	else{
-		fprintf(statsFile,"\n\t\tCD4 Tests \tHVL Tests");
-	    fprintf(statsFile,"\n\tTesting Costs: \t%1.0lf \t%1.0lf",
-			overallCosts.costsCD4Testing, overallCosts.costsHVLTesting);
+		fprintf(statsFile, "\n\t");
+		for( j = 0; j < SimContext::CD4_TESTS_NUM; j ++){
+			fprintf(statsFile," \tAssay %d", j);
+		}
+		fprintf(statsFile," \tTotal");
+		fprintf(statsFile, "\t\t\t");
+		for( j = 0; j < SimContext::HVL_TESTS_NUM; j ++){
+			fprintf(statsFile," \tAssay %d", j);
+		}
+		fprintf(statsFile," \tTotal");
+		fprintf(statsFile, "\n\tCD4 Test Costs");
+		for( j = 0; j < SimContext::CD4_TESTS_NUM; j ++){
+			fprintf(statsFile,"\t%1.0lf", overallCosts.CD4AssayCosts[j]);
+		}
+		fprintf(statsFile, "\t%1.0lf",overallCosts.costsCD4Testing);
+		fprintf(statsFile, "\t\t\tHVL Test Costs");
+		for( j = 0; j < SimContext::HVL_TESTS_NUM; j ++){
+			fprintf(statsFile,"\t%1.0lf", overallCosts.HVLAssayCosts[j]);
+		}
+		fprintf(statsFile,"\t%1.0lf" , overallCosts.costsHVLTesting); 
 	}
 
 	fprintf(statsFile,"\n\tClinic Visit Costs: \t%1.0lf", overallCosts.costsClinicVisits);
@@ -4561,6 +4656,31 @@ void RunStats::writeTimeSummaries() {
 				fprintf(statsFile," \t%1lu",currTime->numIncidentCHRMs[j]);
 			}
 		}// end if CHRMs outputs are enabled 
+		fprintf(statsFile, "\n\t");
+		for( j = 0; j < SimContext::EMERGENCY_TYPE_NUM; j ++){
+			fprintf(statsFile, "\t%s", SimContext::EMERGENCY_TYPE_STRS[j]);
+		}
+		fprintf(statsFile, "\tTotal\n\tClinic Visits");
+		for( j = 0; j < SimContext::EMERGENCY_TYPE_NUM; j ++){
+			fprintf(statsFile, "\t%1lu", currTime->numEmergencyClinicVisits[j]);
+		}
+		fprintf(statsFile, "\t%1lu", currTime->numClinicVisits);
+		fprintf(statsFile, "\n\t");
+		for( j = 0; j < SimContext::CD4_TESTS_NUM; j ++){
+			fprintf(statsFile," \tAssay %d", j);
+		}
+		fprintf(statsFile, "\t\t\t");
+		for( j = 0; j < SimContext::HVL_TESTS_NUM; j ++){
+			fprintf(statsFile," \tAssay %d", j);
+		}
+		fprintf(statsFile, "\n\tCD4 Tests Performed");
+		for( j = 0; j < SimContext::CD4_TESTS_NUM; j ++){
+			fprintf(statsFile,"\t%1lu", currTime->numCD4TestsPerformed[j]);
+		}
+		fprintf(statsFile, "\t\t\tHVL Tests Performed");
+		for( j = 0; j < SimContext::HVL_TESTS_NUM; j ++){
+			fprintf(statsFile,"\t%1lu", currTime->numHVLTestsPerformed[j]);
+		}
 		// output true and observed CD4 and HVL
 		if (runSpecs->longitLoggingLevel == SimContext::LONGIT_SUMM_MTH_BRF) {
 			fprintf(statsFile,"\n\tMeanTrueCD4 (HIV+): \t%1.0lf", currTime->trueCD4Mean );
@@ -5105,9 +5225,28 @@ void RunStats::writeTimeSummaries() {
 		fprintf(statsFile,"\n\tIntervention costs:\t%1.0lf \t%1.0lf",
 				currTime->costsInterventionStartup, currTime->costsInterventionMonthly);
 		
+		fprintf(statsFile, "\n\t");
+		for( j = 0; j < SimContext::CD4_TESTS_NUM; j ++){
+			fprintf(statsFile," \tAssay %d", j);
+		}
+		fprintf(statsFile," \tTotal");
+		fprintf(statsFile, "\t\t\t");
+		for( j = 0; j < SimContext::HVL_TESTS_NUM; j ++){
+			fprintf(statsFile," \tAssay %d", j);
+		}
+		fprintf(statsFile," \tTotal");
+		fprintf(statsFile, "\n\tCD4 Testing Costs");
+		for( j = 0; j < SimContext::CD4_TESTS_NUM; j ++){
+			fprintf(statsFile,"\t%1.0lf", currTime->costsCD4AssayNum[j]);
+		}
+		fprintf(statsFile,"\t%1.0lf", currTime->costsCD4Testing);
+		fprintf(statsFile, "\t\t\tHVL Testing Costs");
+		for( j = 0; j < SimContext::HVL_TESTS_NUM; j ++){
+			fprintf(statsFile,"\t%1.0lf", currTime->costsHVLAssayNum[j]);
+		}
+		fprintf(statsFile,"\t%1.0lf", currTime->costsHVLTesting);
+		
 		fprintf(statsFile, "\n\t\tCD4 Test Costs (All)\tHVL Test Costs (All)");
-		fprintf(statsFile, "\n\tCurrent Cost Totals\t%1.0lf \t%1.0lf", currTime->costsCD4Testing, currTime->costsHVLTesting);
-
 		fprintf(statsFile, "\n\tCumulative Cost Totals\t%1.0lf \t%1.0lf ",currTime->cumulativeCD4TestingCosts,
 				currTime->cumulativeHVLTestingCosts);
 		

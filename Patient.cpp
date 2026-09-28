@@ -64,6 +64,9 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 	//Clear vectors
 	this->pedsState.eidPendingTestResults.clear();
 	this->pedsState.eidScheduledConfirmatoryTests.clear();
+	this->monitoringState.cd4PendingTestResults.clear();
+    this->monitoringState.hvlPendingTestResults.clear();
+    this->monitoringState.hvlFollowUpTests.clear();
 
 	beginMonthUpdater.performInitialUpdates();
 	hivInfectionUpdater.performInitialUpdates();
@@ -87,6 +90,9 @@ Patient::Patient(SimContext *simContext, RunStats *runStats, CostStats *costStat
 Patient::~Patient(void) {
 	this->pedsState.eidPendingTestResults.clear();
 	this->pedsState.eidScheduledConfirmatoryTests.clear();
+	this->monitoringState.cd4PendingTestResults.clear();
+	this->monitoringState.hvlPendingTestResults.clear();
+	this->monitoringState.hvlFollowUpTests.clear();
 }
 
 /** simulateMonth runs a single month of simulation for this patient, and updates

@@ -200,7 +200,7 @@ void BehaviorUpdater::performMonthlyUpdates() {
 					}
 				}
 			}
-		}
+		} // end if they rolled for RTC 
 
 		return;
 	} //end if patient is LTFU
@@ -344,12 +344,12 @@ void BehaviorUpdater::performMonthlyUpdates() {
 						setNextTBProph(hasNext, nextProphIndex, nextProphNum);
 					}	
 				}
-			}
+			} // end if on TB proph
 			// if they were scheduled to start proph later this month or in a subsequent month then unschedule it
 			else if(patient->getTBState()->isScheduledForProph && !simContext->getTBInputs()->allowTBProphStartWhileHIVLTFU && (patient->getGeneralState()->monthNum <= patient->getTBState()->monthOfProphStart)){
 				unscheduleNextTBProph();
 			}	
-		}
+		} // end of TB module is enabled and the clinics are integrated
 		/** If newly LTFU, stop the current ART and determine if previous ART regimen should be restarted at return
 			instead of proceeding to the next one (default) */
 		if (patient->getARTState()->isOnART) {
@@ -401,6 +401,8 @@ void BehaviorUpdater::performMonthlyUpdates() {
 				}
 			}
 		}
+		/** Clear pending test results and follow up tests */
+		clearCD4HVLPendingTests();
 
 		/** Stop all subsequent clinic visits until patient returns to care */
 		scheduleRegularClinicVisit(false);

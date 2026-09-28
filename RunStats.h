@@ -190,9 +190,9 @@ public:
 		/** Total number of prevalent HIV cases */
 		int numPrevalentCases;
 		/** Total number of incident HIV cases */
-		int numIncidentCases;
+		unsigned int numIncidentCases;
 		/** Total number of incident HIV cases by PrEP state */
-		int numIncidentCasesByPrEPState[SimContext::HIV_POS_PREP_STATES_NUM];
+		unsigned int numIncidentCasesByPrEPState[SimContext::HIV_POS_PREP_STATES_NUM];
 		/** Total number of HIV negative at initiation */
 		int numHIVNegativeAtInit;
 		/** Total number of HIV cases */
@@ -382,11 +382,11 @@ public:
 		// number patients detected by gender, means of detection, and type of OI presenting
 		/** Number of detected patients stratified by gender */
 		int numDetectedGender[SimContext::GENDER_NUM];
-		/** Number of detected prevalent patients stratified by detection method */
+		/** Number of detected prevalent patients stratified by detection means */
 		int numDetectedPrevalentMeans[SimContext::HIV_DET_NUM];
-		/** Number of detected incident patients stratified by detection method */
+		/** Number of detected incident patients stratified by detection means */
 		int numDetectedIncidentMeans[SimContext::HIV_DET_NUM];
-		/** Number of linked cases stratified by link method */
+		/** Number of linked cases startified by link means*/
 		int numLinkedMeans[SimContext::HIV_DET_NUM];
 		/** Number of OI detected patients stratified by type of OI leading to detection */
 		int numDetectedByOIs[SimContext::OI_NUM];
@@ -553,8 +553,16 @@ public:
 		// Age and gender statistics
 		/** Total initial age (in months) - HIV+ only; if a patient starts HIV-negative their age at time of infection is added */
 		double sumInitialAgeMonths;
+		/** Sum of squares of initial age months*/
+		double ageMonthsSumSquares;
 		/** Average initial age in months - HIV+ only; if they start the model HIV-negative this is their age at the time of infection */
 		double averageInitialAgeMonths;
+		/** Lowest age in months that was generated*/
+		double lowestInitialAgeMonths;
+		/** Highest age in months that was generated*/
+		double highestInitialAgeMonths;
+		/** Standard deviation of initial age in months*/
+		double initialAgeMonthsStdDev;
 		/** Total number of male patients */
 		int numMalePatients;
 		/** Total number of female patients */
@@ -844,11 +852,17 @@ public:
 		double costsARTMonthly;
 		/**Monthly costs of art by art line*/
 		double costsARTMonthlyLine[SimContext::ART_NUM_LINES];
+		/**Monthly costs of observing ART failure */
+		double costsARTObsvFailure;
+		/**Monthly costs of observing ART failure by ART line */
+		double costsARTObsvFailureLine[SimContext::ART_NUM_LINES];
 		/** monthly and init costs for art if using  multiple discount rates*/
 		double costsARTInitMultDisc[SimContext::NUM_DISCOUNT_RATES];
 		double costsARTInitLineMultDisc[SimContext::ART_NUM_LINES][SimContext::NUM_DISCOUNT_RATES];
 		double costsARTMonthlyMultDisc[SimContext::NUM_DISCOUNT_RATES];
 		double costsARTMonthlyLineMultDisc[SimContext::ART_NUM_LINES][SimContext::NUM_DISCOUNT_RATES];
+		double costsARTObsvFailureMultDisc[SimContext::NUM_DISCOUNT_RATES];
+		double costsARTObsvFailureLineMultDisc[SimContext::ART_NUM_LINES][SimContext::NUM_DISCOUNT_RATES];
 
 		// costs stratified by HIV states and total for HIV positives
 		/** Total costs for HIV positive patients */
@@ -863,6 +877,12 @@ public:
 		/** costs of cd4 and hvl testing for multiple discount rates*/
 		double costsCD4TestingMultDisc[SimContext::NUM_DISCOUNT_RATES];
 		double costsHVLTestingMultDisc[SimContext::NUM_DISCOUNT_RATES];
+		/** Total CD4 test costs stratified by test number */
+		double CD4AssayCosts[SimContext::CD4_TESTS_NUM];
+		/** Total HVL test costs stratified by test number */
+		double HVLAssayCosts[SimContext::HVL_TESTS_NUM];
+		double CD4AssayCostsMultDisc[SimContext::CD4_TESTS_NUM][SimContext::NUM_DISCOUNT_RATES];
+		double HVLAssayCostsMultDisc[SimContext::HVL_TESTS_NUM][SimContext::NUM_DISCOUNT_RATES];
 
 		/** Total TB costs (Discounted)*/
 		double costsTBTotal;
@@ -954,7 +974,7 @@ public:
 		int numIncreaseResistanceAtTreatmentStop[SimContext::TB_NUM_STRAINS][SimContext::TB_NUM_TREATMENTS];
 		// total number of infections and reinfections, stratified by TB strain and TB state
 		int numInfections[SimContext::TB_NUM_STATES][SimContext::TB_NUM_STRAINS];
-		/** Total number of reactivations from latent TB stratified by TB strain */
+		/** Total number of reactivations from latent TB stratified by TB type*/
 		int numReactivationsLatent[SimContext::TB_NUM_STRAINS];
 		int numReactivationsPulmLatent[SimContext::TB_NUM_STRAINS];
 		int numReactivationsExtraPulmLatent[SimContext::TB_NUM_STRAINS];
@@ -1676,6 +1696,7 @@ public:
 		double trueCD4StdDevInCareOffART;
 		double trueCD4StdDevOnART[SimContext::ART_NUM_LINES][SimContext::ART_EFF_NUM_TYPES];
 
+		int numCD4TestsPerformed[SimContext::CD4_TESTS_NUM];
 		/** Total observed CD4 in HIV+ patients with absolute CD4 counts this month */
 		double observedCD4Sum;
 		/** Average observed CD4 in HIV+ patients with absolute CD4 counts this month */
@@ -1713,6 +1734,8 @@ public:
 		double trueHVLSumSquares;
 		/** Standard deviation of true HVL this month */
 		double trueHVLStdDev;
+
+		int numHVLTestsPerformed[SimContext::HVL_TESTS_NUM];
 		/** Total observed HVL this month */
 		double observedHVLSum;
 		/** Average observed HVL this month */
@@ -1746,6 +1769,10 @@ public:
 		double numTransmissionsRisk[SimContext::TRANSM_RISK_NUM];
 		/** number in each ART efficacy state */
 		int numARTEfficacyState[SimContext::ART_EFF_NUM_TYPES];
+		/** number of clinic visits this month */
+		int numClinicVisits;
+		/** number of clinic visits this month */
+		int numEmergencyClinicVisits[SimContext::EMERGENCY_TYPE_NUM];
 		/** number with primary OIs, stratified by OI type */
 		int numPrimaryOIs[SimContext::OI_NUM];
 		/** number with secondary OIs, stratified by OI type */
@@ -1806,6 +1833,10 @@ public:
 		double costsCD4Testing;
 		/** Monthly costs of HVL testing */
 		double costsHVLTesting;
+		/** Monthly costs of CD4 testing by assay number */
+		double costsCD4AssayNum[SimContext::CD4_TESTS_NUM];
+		/** Monthly costs of HVL testing by assay number */
+		double costsHVLAssayNum[SimContext::HVL_TESTS_NUM];
 		/** Monthly costs of clinic visits */
 		double costsClinicVisits;
 		/** Monthly costs for EID visits */
