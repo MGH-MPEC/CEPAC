@@ -24,6 +24,15 @@ SimContext::~SimContext(void) {
 			}
 		}
 	}
+	for(int i = 0; i < 1212; ++i){
+		for(int j = 0; j < SimContext::GENDER_NUM; ++j){
+			for(int k = 0; k < 2; ++k){
+				if(chrmsInputs.calculatedPrevalenceDist[i][j][k]){
+					delete chrmsInputs.prevalenceDistributions[j][k][i];
+				}
+			}
+		}
+	}
 }
 
 /* Initialize the number of patients to trace*/
@@ -53,10 +62,6 @@ const char *SimContext::HIST_OI_CATS_STRS[] = {
 char SimContext::CHRM_STRS[SimContext::CHRM_NUM][32];	// CHRM_STRS is set during readCHRMsInputs
 
 char SimContext::RISK_FACT_STRS[SimContext::RISK_FACT_NUM][32];	// RISK_FACT_STRS is set during readCohortInputs
-
-const char *SimContext::CHRM_AGE_CAT_STRS[]={
-		"CHRMs Age Bucket 1","CHRMs Age Bucket 2","CHRMs Age Bucket 3","CHRMs Age Bucket 4","CHRMs Age Bucket 5","CHRMs Age Bucket 6","CHRMs Age Bucket 7"
-};
 
 const char *SimContext::OUTPUT_AGE_CAT_STRS[]={
 		"<20","20-24","25-29","30-34","35-39","40-44","45-49","50-54","55-59","60-64","65-69","70-74","75-79",">=80"
@@ -92,7 +97,7 @@ const char *SimContext::RESP_TYPE_STRS[] = {
 	"Full Responder", "Partial Responder", "Non Responder"
 };
 const char *SimContext::HET_OUTCOME_STRS[]={
-	"Suppression", "Late Failure", "ART Effect OI","ART Effect CHRMs", "ART Effect Mortality",
+	"Suppression", "Late Failure", "ART Effect OI","ART Effect Mortality",
 	"Resistance", "Toxicity", "Cost", "Restart Regimen", "Resuppression"
 };
 const char *SimContext::ART_TOX_SEVERITY_STRS[] = {
@@ -223,7 +228,7 @@ void SimContext::readRunSpecsInputs() {
 	// read in discount rate, convert to monthly rate from yearly
 	readAndSkipPast( "DiscFactor", inputFile );
 	fscanf( inputFile, "%lf", &runSpecsInputs.originalDiscRate );
-	runSpecsInputs.discountFactor = pow(1.0 + runSpecsInputs.originalDiscRate, 1.0 / 12.0);
+	runSpecsInputs.discountFactor = pow(1.0 + runSpecsInputs.originalDiscRate, -1.0 / 12.0);
 	// read in max actual CD4 count for patient
 	readAndSkipPast( "MaxPatCD4", inputFile );
 	fscanf( inputFile, "%lf", &runSpecsInputs.maxPatientCD4 );
@@ -235,10 +240,12 @@ void SimContext::readRunSpecsInputs() {
 	fscanf( inputFile, "%d", &runSpecsInputs.monthRecordARTEfficacy[1] );
 	readAndSkipPast( "MthRecARTEffC", inputFile );
 	fscanf( inputFile, "%d", &runSpecsInputs.monthRecordARTEfficacy[2] );
-	// read in whether to use time to init rand seeds
+	// read in whether to use time to init rand seeds and custom fixed seed input
 	readAndSkipPast( "RandSeedByTime", inputFile );
 	fscanf( inputFile, "%d", &tempBool);
 	runSpecsInputs.randomSeedByTime = (bool) tempBool;
+	readAndSkipPast("CustomFixedSeed", inputFile);
+	fscanf( inputFile, "%d", &(runSpecsInputs.fixedSeed));
 	// read in user locale
 	readAndSkipPast( "UserLocale", inputFile );
 	fscanf( inputFile, " %32s", buffer );
@@ -257,6 +264,8 @@ void SimContext::readRunSpecsInputs() {
 	readAndSkipPast( "ModelVer", inputFile );
 	fscanf( inputFile, " %20s", buffer );
 	runSpecsInputs.modelVersion = buffer;
+	readAndSkipPast("TruncateRunAtMonth", inputFile);
+	fscanf(inputFile, "%d", &runSpecsInputs.maxMonthNumber);
 
 	// read in user defined OI names, and set causes of death names
 	readAndSkipPast( "OIstrs", inputFile );
@@ -267,11 +276,14 @@ void SimContext::readRunSpecsInputs() {
 	strcpy(DTH_CAUSES_STRS[DTH_HIV], "HIV");
 	strcpy(DTH_CAUSES_STRS[DTH_BKGD_MORT], "backgroundMort");
 	strcpy(DTH_CAUSES_STRS[DTH_ACTIVE_TB], "TB(Active)");
+	strcpy(DTH_CAUSES_STRS[DTH_CHRM], "CHRM");
+	strcpy(DTH_CAUSES_STRS[DTH_CHRM_FATAL_INCID], "CHRMfatalIncident");
 	strcpy(DTH_CAUSES_STRS[DTH_TOX_ART], "toxART");
 	strcpy(DTH_CAUSES_STRS[DTH_TOX_PROPH], "toxProph");
 	strcpy(DTH_CAUSES_STRS[DTH_TOX_TB_PROPH], "toxTBProph");
 	strcpy(DTH_CAUSES_STRS[DTH_TOX_TB_TREATM], "toxTBTreatment");
 	strcpy(DTH_CAUSES_STRS[DTH_TOX_INFANT_HIV_PROPH], "toxInfantHIVProph");
+	strcpy(DTH_CAUSES_STRS[DTH_MAX_MONTH], "maxSimulationMonth");
 
 	// read in whether to output monthly cohort summaries to file
 	readAndSkipPast( "LongitLogCohort", inputFile );
@@ -331,7 +343,7 @@ void SimContext::readRunSpecsInputs() {
 	for (i = 0; i < NUM_DISCOUNT_RATES; i++){
 		double annualDiscountRate;
 		fscanf( inputFile, "%lf", &annualDiscountRate);
-		runSpecsInputs.multDiscountRatesCost[i] = pow(1.0+annualDiscountRate, 1.0/12.0);
+		runSpecsInputs.multDiscountRatesCost[i] = pow(1.0+annualDiscountRate, -1.0/12.0);
 	}
 
 	// read in multiple discount rate, convert to monthly rate from yearly
@@ -339,10 +351,8 @@ void SimContext::readRunSpecsInputs() {
 	for (i = 0; i < NUM_DISCOUNT_RATES; i++){
 		double annualDiscountRate;
 		fscanf( inputFile, "%lf", &annualDiscountRate);
-		runSpecsInputs.multDiscountRatesBenefit[i] = pow(1.0+annualDiscountRate, 1.0/12.0);
+		runSpecsInputs.multDiscountRatesBenefit[i] = pow(1.0+annualDiscountRate, -1.0/12.0);
 	}
-
-
 } /* end readRunSpecsInputs */
 
 /* readOutputInputs reads data from the Output tab of the input sheet */
@@ -1104,10 +1114,6 @@ void SimContext::readLTFUInputs() {
 	fscanf( inputFile, "%d", &ltfuInputs.maxMonthsAfterObservedFailureToRestartRegimen);
 	readAndSkipPast( "RTCProbTakeSameART", inputFile);
 	fscanf( inputFile, "%lf", &ltfuInputs.probRestartRegimenWithoutObservedFailure);
-	readAndSkipPast( "RTCRecheckARTPolicies", inputFile);
-	fscanf( inputFile, "%d", &tempBool);
-	ltfuInputs.recheckARTStartPoliciesAtRTC = (bool) tempBool;
-
 	readAndSkipPast( "RTCProbSuppByPrevOutcome", inputFile);
 	fscanf( inputFile, "%d", &tempBool);
 	ltfuInputs.useProbSuppByPrevOutcome = (bool) tempBool;
@@ -1676,9 +1682,6 @@ void SimContext::readARTInputs() {
 		readAndSkipPast("ARTEffectOI",file);
 		fscanf(file, "%lf %lf", &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_OI][0]), &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_OI][1]));
 		readAndSkipPast(tmpBuf, file);
-		readAndSkipPast("ARTEffectCHRMs",file);
-		fscanf(file, "%lf %lf", &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_CHRMS][0]), &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_CHRMS][1]));
-		readAndSkipPast(tmpBuf, file);
 		readAndSkipPast("ARTEffectMort",file);
 		fscanf(file, "%lf %lf", &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_MORT][0]), &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_MORT][1]));
 		readAndSkipPast(tmpBuf, file);
@@ -1826,29 +1829,19 @@ void SimContext::readNatHistInputs() {
 
 /* readCHRMsInputs reads data from the CHRMs tab of the input sheet */
 void SimContext::readCHRMsInputs() {
-	char scratch[256];
-	int tempBool;
+	char scratch[256], scratch2[256];
+	int tempBool, tempInt;
 
 	// Read in CHRMs names
 	readAndSkipPast("CHRMstrs", inputFile);
 	for (int i = 0; i < CHRM_NUM; i++) {
 		fscanf( inputFile, "%32s", CHRM_STRS[i] );
-		strcpy(DTH_CAUSES_STRS[DTH_CHRM_1 + i], CHRM_STRS[i]);
 	}
 
 	//Output CHRMs output
 	readAndSkipPast("ShowCHRMOutput", inputFile);
 	fscanf(inputFile,"%d", &tempBool);
 	chrmsInputs.showCHRMsOutput = (bool) tempBool;
-
-	//Orphans input
-	readAndSkipPast("EnableOrphans", inputFile);
-	fscanf(inputFile,"%d", &tempBool);
-	chrmsInputs.enableOrphans = (bool) tempBool;
-
-	readAndSkipPast("ShowOrphansOutput", inputFile);
-	fscanf(inputFile,"%d", &tempBool);
-	chrmsInputs.showOrphansOutput = (bool) tempBool;
 
 	//CHRMs Age Bounds
 	for (int i = 0; i < CHRM_NUM; i++) {
@@ -1873,145 +1866,246 @@ void SimContext::readCHRMsInputs() {
 	readAndSkipPast("CHRMDurationUseSqrtTrans", inputFile);
 	fscanf(inputFile,"%d", &tempBool);
 	chrmsInputs.enableCHRMSDurationSqrtTransform = (bool) tempBool;
+	readAndSkipPast("SplineRegressionKnots", inputFile);
+	for (int i = 0; i < SPLINE_REGRESSION_NUM_KNOTS; ++i){
+		fscanf(inputFile, "%lf", &(chrmsInputs.splineRegressionKnots[i]));
+	}
 
 	// Read in probability of prevalent CHRMs, modifiers, and months since start
-	for (int i = 0; i < CHRM_NUM; i++) {
-		sprintf(scratch, "ProbPrevCHRM_%s", CHRM_STRS[i]);
-		readAndSkipPast2(scratch, "HIVneg", inputFile);
-		for (int k = 0; k < GENDER_NUM; k++) {
-			for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
-				fscanf(inputFile, "%lf", &(chrmsInputs.probPrevalentCHRMsHIVneg[i][k][l]));
+	for (int i = 0; i < 31; i++) {
+		sprintf(scratch, "Group%dPrevalence", i+1);
+		for (int k = 0; k < GENDER_NUM; ++k) {
+			sprintf(scratch2, "HIVneg_%s", GENDER_STRS[k]);
+			readAndSkipPast2(scratch, scratch2, inputFile);
+			fscanf(inputFile, "%lf %lf", &(chrmsInputs.prevalenceBaseline[i][0][k][0]), &(chrmsInputs.prevalenceBaseline[i][1][k][0]));
+			for (int j = 0; j < SPLINE_REGRESSION_NUM_KNOTS; ++j) {
+				fscanf(inputFile, "%lf", &(chrmsInputs.prevalenceTerms[i][j][k][0]));
 			}
 		}
-		for (int j = CD4_NUM_STRATA - 1; j >= 0; j--) {
-			readAndSkipPast2(scratch, CD4_STRATA_STRS[j], inputFile);
-			for (int k = 0; k < GENDER_NUM; k++) {
-				for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
-					fscanf(inputFile, "%lf", &(chrmsInputs.probPrevalentCHRMs[i][j][k][l]));
-				}
+
+		for (int k = 0; k < GENDER_NUM; ++k) {
+			sprintf(scratch2, "HIVpos_%s", GENDER_STRS[k]);
+			readAndSkipPast2(scratch, scratch2, inputFile);
+			fscanf(inputFile, "%lf %lf", &(chrmsInputs.prevalenceBaseline[i][0][k][1]), &(chrmsInputs.prevalenceBaseline[i][1][k][1]));
+			for (int j = 0; j < SPLINE_REGRESSION_NUM_KNOTS; ++j) {
+				fscanf(inputFile, "%lf", &(chrmsInputs.prevalenceTerms[i][j][k][1]));
 			}
 		}
 	}
-	for (int i = 0; i < CHRM_NUM; i++) {
-		readAndSkipPast2("PrevCHRMRiskLogit", CHRM_STRS[i], inputFile);
-		for (int j = 0; j < RISK_FACT_NUM; j++) {
-			fscanf(inputFile, "%lf", &(chrmsInputs.probPrevalentCHRMsRiskFactorLogit[i][j]));
-		}
-	}
-	for (int i = 0; i < CHRM_NUM; i++) {
+	//Only the first 5 CHRMs can be prevalent, so we only have inputs for months since start for these
+	for (int i = 0; i < 5; i++) {
 		readAndSkipPast2("PrevCHRMNumMonths", CHRM_STRS[i], inputFile);
 		fscanf(inputFile, "%lf %lf", &(chrmsInputs.prevalentCHRMsMonthsSinceStartMean[i]),
 				&(chrmsInputs.prevalentCHRMsMonthsSinceStartStdDev[i]));
 	}
 
-	for (int i = 0; i < CHRM_NUM; i++) {
-		readAndSkipPast2("PrevCHRMNumMonthsOrphans", CHRM_STRS[i], inputFile);
-		for (int j = 0; j < CHRM_ORPHANS_AGE_CAT_NUM; j++)
-			fscanf(inputFile, "%d", &(chrmsInputs.prevalentCHRMsMonthsSinceStartOrphans[i][j]));
-	}
-
-	// Read in probability of incident CHRMs and modifiers
-	readAndSkipPast("MinMthsSincePrevCHRMSOrphans", inputFile);
-	fscanf(inputFile,"%d", &(chrmsInputs.incidentCHRMsMonthsSincePreviousOrphans));
-
-	for (int i = 0; i < CHRM_NUM; i++) {
-		sprintf(scratch, "ProbIncidCHRM_%s", CHRM_STRS[i]);
-		readAndSkipPast2(scratch, "HIVneg", inputFile);
-		for (int k = 0; k < GENDER_NUM; k++) {
-			for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
-				fscanf(inputFile, "%lf", &(chrmsInputs.probIncidentCHRMsHIVneg[i][k][l]));
-			}
-		}
-		for (int j = CD4_NUM_STRATA - 1; j >= 0; j--) {
-			readAndSkipPast2(scratch, CD4_STRATA_STRS[j], inputFile);
-			for (int k = 0; k < GENDER_NUM; k++) {
-				for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
-					fscanf(inputFile, "%lf", &(chrmsInputs.probIncidentCHRMs[i][j][k][l]));
+	// Read in incidence history groups
+	for (int i = 0; i < CHRM_NUM; ++i) {
+		for (int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j) {
+			sprintf(scratch, "IncidCHRMHistGroup%d_%s", j+1, CHRM_STRS[i]);
+			readAndSkipPast(scratch, inputFile);
+			for (int k = 0; k < CHRM_NUM; ++k) {
+				fscanf(inputFile, "%d", &tempInt);
+				if(tempInt == 0){
+					for(int l = k; l < CHRM_NUM; ++l){
+						chrmsInputs.incidenceHistoryGroups[i][j][l] = NOT_APPL;
+					}
+					break;
+				}
+				else{
+					chrmsInputs.incidenceHistoryGroups[i][j][k] = tempInt - 1;
 				}
 			}
 		}
 	}
-	for (int i = 0; i < CHRM_NUM; i++) {
-		readAndSkipPast2("IncidCHRMOnARTMult", CHRM_STRS[i], inputFile);
-		for (int j = CD4_NUM_STRATA - 1; j >= 0; j--) {
-			fscanf(inputFile, "%lf", &(chrmsInputs.probIncidentCHRMsOnARTMult[i][j]));
+	
+	// Read in mortality history groups
+	for (int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j) {
+		sprintf(scratch, "CHRMDeathRiskHistGroup_%d", j+1);
+		readAndSkipPast(scratch, inputFile);
+		int groupSize = 0;
+		for (int k = 0; k < CHRM_NUM; ++k) {
+			fscanf(inputFile, "%d", &tempInt);
+			if(tempInt == 0){
+				for(int l = k; l < CHRM_NUM; ++l){
+					chrmsInputs.mortalityHistoryGroups[j][l] = NOT_APPL;
+				}
+				break;
+			}
+			else{
+				chrmsInputs.mortalityHistoryGroups[j][k] = tempInt - 1;
+				groupSize++;
+			}
+		}
+		//Need to confirm these have at least 2 CHRMs per gropu and no singletons
+		assert(groupSize != 1);
+	}
+
+	// Read in mortality history adjustments (a and Alpha terms)
+	for(int k = 0; k < GENDER_NUM; ++k){
+		for (int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j) {
+			sprintf(scratch, "Hist%d_HIVneg_%s", j+1, GENDER_STRS[k]);
+			readAndSkipPast2("CHRMDeathAdjustment", scratch, inputFile);
+			fscanf(inputFile, "%lf %lf", &(chrmsInputs.mortalityBaseHistMultiCHRMs[0][j][0][k]), &(chrmsInputs.mortalityBaseHistMultiCHRMs[1][j][0][k]));
+			for (int i = 0; i < SPLINE_REGRESSION_NUM_KNOTS; ++i) {
+				fscanf(inputFile, "%lf", &(chrmsInputs.mortalityAlphaMultiCHRMs[i][j][0][k]));
+			}
+		}
+		for (int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j) {
+			sprintf(scratch, "Hist%d_HIVpos_%s", j+1, GENDER_STRS[k]);
+			readAndSkipPast2("CHRMDeathAdjustment", scratch, inputFile);
+			fscanf(inputFile, "%lf %lf", &(chrmsInputs.mortalityBaseHistMultiCHRMs[0][j][1][k]), &(chrmsInputs.mortalityBaseHistMultiCHRMs[1][j][1][k]));
+			for (int i = 0; i < SPLINE_REGRESSION_NUM_KNOTS; ++i) {
+				fscanf(inputFile, "%lf", &(chrmsInputs.mortalityAlphaMultiCHRMs[i][j][1][k]));
+			}
 		}
 	}
+	
+	// Incidence base and Beta terms
+	const char *hivStrs[CHRM_HIV_NUM_STATES] = {"HIVneg", "HIVsupp", "HIVunsupp"};
+	for (int i = 0; i < CHRM_NUM; i++) {
+		sprintf(scratch, "IncidBaseline_%s", CHRM_STRS[i]);
+		for (int k = 0; k < CHRM_HIV_NUM_STATES; ++k){
+			for (int l = 0; l < GENDER_NUM; ++l){
+				sprintf(scratch2, "%s_%s", hivStrs[k], GENDER_STRS[l]);
+				readAndSkipPast2(scratch, scratch2, inputFile);
+				fscanf(inputFile, "%lf %lf", &(chrmsInputs.incidenceNoHistBaseTerms[i][k][l][0]), &(chrmsInputs.incidenceNoHistBaseTerms[i][k][l][1]));
+				for(int j = 0; j < SPLINE_REGRESSION_NUM_KNOTS; ++j){
+					fscanf(inputFile, "%lf", &(chrmsInputs.incidenceBetaTerms[i][j][k][l]));
+				}
+			}
+		}
+	}
+	for (int m = 0; m < GENDER_NUM; ++m){
+		for (int i = 0; i < CHRM_NUM; i++) {
+			sprintf(scratch, "HistIncidTerms_%s", CHRM_STRS[i]);
+			for(int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j){
+				for (int k = 0; k < CHRM_HIV_NUM_STATES; ++k){
+					sprintf(scratch2, "Group%d%s_%s", j+1, hivStrs[k], GENDER_STRS[m]);
+					readAndSkipPast2(scratch, scratch2, inputFile);
+					fscanf(inputFile, "%lf %lf", &(chrmsInputs.incidenceHistBaseTerms[i][j][k][m][0]), &(chrmsInputs.incidenceHistBaseTerms[i][j][k][m][1]));
+					for(int l = 0; l < SPLINE_REGRESSION_NUM_KNOTS; ++l){
+						fscanf(inputFile, "%lf", &(chrmsInputs.incidenceAlphaTerms[i][l][j][k][m]));
+					}
+				}
+			}
+		}
+	}
+	
 	for (int i = 0; i < CHRM_NUM; i++) {
 		readAndSkipPast2("IncidCHRMRiskLogit", CHRM_STRS[i], inputFile);
 		for (int j = 0; j < RISK_FACT_NUM; j++) {
 			fscanf(inputFile, "%lf", &(chrmsInputs.probIncidentCHRMsRiskFactorLogit[i][j]));
 		}
 	}
+
 	for (int i = 0; i < CHRM_NUM; i++) {
-		readAndSkipPast2("IncidCHRMHistoryLogit", CHRM_STRS[i], inputFile);
-		for (int j = 0; j < CHRM_NUM; j++) {
-			fscanf(inputFile, "%lf", &(chrmsInputs.probIncidentCHRMsPriorHistoryLogit[i][j]));
+		// Read in the probability, cost and QOL of an immediately fatal incident CHRM
+		sprintf(scratch, "FatalIncidentCHRM_%s", CHRM_STRS[i]);
+		for (int j = 0; j < GENDER_NUM; j++) {
+			readAndSkipPast2(scratch, GENDER_STRS[j], inputFile);
+			fscanf(inputFile, "%lf %lf %lf", &(chrmsInputs.probFatalIncidentCHRM[i][j]), &(chrmsInputs.costFatalIncidentCHRM[i][j]), &(chrmsInputs.QOLFatalIncidentCHRM[i][j]));
+		}
+
+		// Read in the baseline CHRM mortality risks to use every month with any CHRM (not just 1st month with incident CHRM)
+		for (int j = 0; j < CHRM_TIME_PER_NUM; ++j){
+			sprintf(scratch, "DeathRiskBaseline_%s_T%d", CHRM_STRS[i], j+1);
+			readAndSkipPast2(scratch, "HIVneg_male", inputFile);
+			fscanf(inputFile, "%lf %lf", &(chrmsInputs.mortalityBaseTerms[0][i][j][GENDER_MALE][0]), &(chrmsInputs.mortalityBaseTerms[1][i][j][GENDER_MALE][0]));
+			for(int k = 0; k < SPLINE_REGRESSION_NUM_KNOTS; ++k){
+				fscanf(inputFile, "%lf", &(chrmsInputs.mortalityBetaTerms[k][i][j][GENDER_MALE][0]));
+			}
+
+			readAndSkipPast2(scratch, "HIVneg_female", inputFile);
+			fscanf(inputFile, "%lf %lf", &(chrmsInputs.mortalityBaseTerms[0][i][j][GENDER_FEMALE][0]), &(chrmsInputs.mortalityBaseTerms[1][i][j][GENDER_FEMALE][0]));
+			for(int k = 0; k < SPLINE_REGRESSION_NUM_KNOTS; ++k){
+				fscanf(inputFile, "%lf", &(chrmsInputs.mortalityBetaTerms[k][i][j][GENDER_FEMALE][0]));
+			}
+		
+			readAndSkipPast2(scratch, "HIVpos_male", inputFile);
+			fscanf(inputFile, "%lf %lf", &(chrmsInputs.mortalityBaseTerms[0][i][j][GENDER_MALE][1]), &(chrmsInputs.mortalityBaseTerms[1][i][j][GENDER_MALE][1]));
+			for(int k = 0; k < SPLINE_REGRESSION_NUM_KNOTS; ++k){
+				fscanf(inputFile, "%lf", &(chrmsInputs.mortalityBetaTerms[k][i][j][GENDER_MALE][1]));
+			}
+			readAndSkipPast2(scratch, "HIVpos_female", inputFile);
+			fscanf(inputFile, "%lf %lf", &(chrmsInputs.mortalityBaseTerms[0][i][j][GENDER_FEMALE][1]), &(chrmsInputs.mortalityBaseTerms[1][i][j][GENDER_FEMALE][1]));
+			for(int k = 0; k < SPLINE_REGRESSION_NUM_KNOTS; ++k){
+				fscanf(inputFile, "%lf", &(chrmsInputs.mortalityBetaTerms[k][i][j][GENDER_FEMALE][1]));
+			}
 		}
 	}
-
-	// Read in probability of CHRMs death for each stage
-	for (int i = 0; i < CHRM_NUM; i++) {
-		for (int j = 0; j < CHRM_TIME_PER_NUM; j++) {
-			sprintf(scratch, "ProbDeathCHRM_%s_T%d", CHRM_STRS[i], j + 1);
-			readAndSkipPast2(scratch, "HIVneg", inputFile);
-			for (int l = 0; l < GENDER_NUM; l++) {
-				for (int m = 0; m < CHRM_AGE_CAT_NUM; m++) {
-					fscanf(inputFile, "%lf", &(chrmsInputs.probDeathCHRMsHIVneg[i][j][l][m]));
-				}
-			}
-			for (int k = CD4_NUM_STRATA - 1; k >= 0; k--) {
-				readAndSkipPast2(scratch, CD4_STRATA_STRS[k], inputFile);
-				for (int l = 0; l < GENDER_NUM; l++) {
-					for (int m = 0; m < CHRM_AGE_CAT_NUM; m++) {
-						fscanf(inputFile, "%lf", &(chrmsInputs.probDeathCHRMs[i][j][k][l][m]));
-					}
-				}
-			}
-		}
-	}
-
+		
 	// Read in cost of CHRMs for each stage
 	for (int i = 0; i < CHRM_NUM; i++) {
+		sprintf(scratch, "CostCHRM_%s",  CHRM_STRS[i]);
 		for (int j = 0; j < CHRM_TIME_PER_NUM; j++) {
-			sprintf(scratch, "CostCHRM_%s", CHRM_STRS[i]);
-			readAndSkipPast(scratch, inputFile);
-			sprintf(scratch, "T%d", j + 1);
-			readAndSkipPast(scratch, inputFile);
 			for (int k = 0; k < GENDER_NUM; k++) {
+				sprintf(scratch2, "T%d_%s", j + 1, GENDER_STRS[k]);
+				readAndSkipPast2(scratch, scratch2, inputFile);
+			
 				for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
 					fscanf(inputFile, "%lf", &(chrmsInputs.costCHRMs[i][j][k][l]));
 				}
 			}
 		}
-		sprintf(scratch, "CostDeathCHRM_%s", CHRM_STRS[i]);
-		readAndSkipPast(scratch, inputFile);
-		fscanf(inputFile, "%lf", &(chrmsInputs.costDeathCHRMs[i]));
 	}
-
+	
+	// History group cost adjustments
+	for(int i = 0; i < CHRM_NUM; ++i){
+		sprintf(scratch, "CostAdjustments_%s", CHRM_STRS[i]);
+		for(int k = 0; k < CHRM_TIME_PER_NUM; ++k){
+			for(int l = 0; l < GENDER_NUM; ++l){
+				sprintf(scratch2, "T%d_%s", k+1, GENDER_STRS[l]);
+				readAndSkipPast2(scratch, scratch2, inputFile);
+				for(int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j){
+					fscanf(inputFile, "%lf", &(chrmsInputs.costAdjustmentMultiCHRMs[i][j][k][l]));
+				}
+			}
+		}
+	}
+	readAndSkipPast("CostDeathCHRM", inputFile);
+	fscanf(inputFile, "%lf", &(chrmsInputs.costDeathCHRM));
+	
 	// Read in QOL of CHRMs for each stage
 	for (int i = 0; i < CHRM_NUM; i++) {
+		sprintf(scratch, "QOLCHRM_%s", CHRM_STRS[i]);
 		for (int j = 0; j < CHRM_TIME_PER_NUM; j++) {
-			sprintf(scratch, "QOLCHRM_%s", CHRM_STRS[i]);
-			readAndSkipPast(scratch, inputFile);
-			sprintf(scratch, "T%d", j + 1);
-			readAndSkipPast(scratch, inputFile);
 			for (int k = 0; k < GENDER_NUM; k++) {
+				sprintf(scratch2, "T%d_%s", j + 1, GENDER_STRS[k]);
+				readAndSkipPast2(scratch, scratch2, inputFile);
+			
 				for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
 					fscanf(inputFile, "%lf", &(chrmsInputs.QOLModCHRMs[i][j][k][l]));
 				}
 			}
 		}	
-		sprintf(scratch, "QOLModDeathCHRM_%s", CHRM_STRS[i]);
-		readAndSkipPast(scratch, inputFile);
-		fscanf(inputFile, "%lf", &(chrmsInputs.QOLModDeathCHRMs[i]));
 	}
-
-	// Read in QOL modifiers for multiple CHRMs
+	readAndSkipPast("QOLModDeathCHRM", inputFile);
+		fscanf(inputFile, "%lf", &(chrmsInputs.QOLModDeathCHRM));
+	// Read in QOL modifiers for multiple CHRMs (10+ uses single QoL mod)
 	readAndSkipPast("QOLModMultipleCHRMs",inputFile);
-	for (int i = 0; i < CHRM_NUM-1; i++) {
+	for (int i = 0; i < 9; i++) {
 		fscanf(inputFile, "%lf", &(chrmsInputs.QOLModMultipleCHRMs[i]));
 	}
+
+	for(int i = 0; i < 1212; ++i){
+		for (int j = 0; j < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++j){
+			chrmsInputs.knotCubes[i][j] = 0.0;
+		}
+		for(int j = 0; j < SimContext::GENDER_NUM; ++j){
+			for(int k = 0; k < 2; ++k){
+				chrmsInputs.calculatedPrevalenceDist[i][j][k] = false;
+			}
+		}
+	}
+	for (int j = 0; j < SimContext::GENDER_NUM; ++j){
+		for(int k = 0; k < 2; ++k){
+			//TODO CHRMs remove assertion before release
+			assert(chrmsInputs.prevalenceDistributions[j][k].size() ==0);
+			chrmsInputs.prevalenceDistributions[j][k].clear();
+		}
+	}
+
 } /* end readCHRMsInputs */
 
 /* readCostInputs reads data from the Cost tab of the input sheet */
@@ -2753,8 +2847,6 @@ void SimContext::readTBInputs() {
 	readAndSkipPast( "TBDiagInitPolicyMthIntvl", file );
 	for (i = 0; i < TB_DIAG_INIT_POLICY_INTV_NUM; i++)
 		fscanf( file, "%d", &(tbInputs.TBDiagnosticsInitInterval[i]) );
-	readAndSkipPast( "TBDiagInitMinMthsPostTreatment", file );
-	fscanf( file, "%d", &(tbInputs.TBDiagnosticsInitMinMthsPostTreat) );
 
 	//Diagnostics Test order
 	readAndSkipPast( "TBDiagTestOrderNeverTreat", file );
@@ -3624,7 +3716,9 @@ void SimContext::readHIVTestInputs() {
 	readAndSkipPast( "DropoutThresholdRefPrEPStart", inputFile );
 	fscanf( inputFile, "%d", &tempBool);
 	testingInputs.dropoutThresholdFromPrEPStart = (bool) tempBool;
-	
+	readAndSkipPast( "PrEPHIVtestAcceptProb", inputFile );
+	for (i = 0; i < HIV_BEHAV_NUM; ++i)
+		fscanf( inputFile, "%lf", &(testingInputs.PrEPHIVTestAcceptProb[i]));
 	readAndSkipPast( "PrEPInitDist", inputFile );
 	for (i = 0; i < HIV_BEHAV_NUM; ++i)
 		fscanf( inputFile, "%lf", &(testingInputs.PrEPInitialDistribution[i]));
@@ -3649,19 +3743,16 @@ void SimContext::readHIVTestInputs() {
 	readAndSkipPast( "PrEPShape", inputFile );
 	for (i = 0; i < HIV_BEHAV_NUM; ++i)
 		fscanf( inputFile, "%lf", &(testingInputs.PrEPShape[i]));
-	readAndSkipPast( "PrEPHIVtestAcceptProb", inputFile );
-	for (i = 0; i < HIV_BEHAV_NUM; ++i)
-		fscanf( inputFile, "%lf", &(testingInputs.PrEPHIVTestAcceptProb[i]));
- 
-    readAndSkipPast( "PrEPStartupCost", inputFile );
-	for (i = 0; i < HIV_BEHAV_NUM; ++i)
-		fscanf( inputFile, "%lf", &(testingInputs.costPrEPInitial[i]));
-	readAndSkipPast( "PrEPMonthlyCost", inputFile );
-	for (i = 0; i < HIV_BEHAV_NUM; ++i)
-		fscanf( inputFile, "%lf", &(testingInputs.costPrEPMonthly[i]));
+	
 	readAndSkipPast( "PrEPQoLMod", inputFile );
 	for (i = 0; i < HIV_BEHAV_NUM; ++i)
 		fscanf( inputFile, "%lf", &(testingInputs.PrEPQOL[i]));
+    readAndSkipPast( "PrEPMonthlyCost", inputFile );
+	for (i = 0; i < HIV_BEHAV_NUM; ++i)
+		fscanf( inputFile, "%lf", &(testingInputs.costPrEPMonthly[i]));
+    readAndSkipPast( "PrEPStartupCost", inputFile );
+	for (i = 0; i < HIV_BEHAV_NUM; ++i)
+		fscanf( inputFile, "%lf", &(testingInputs.costPrEPInitial[i]));
 
 	readAndSkipPast( "PrepIncidMale", inputFile );
 	readAndSkipPast( "hiRisk", inputFile );
@@ -4760,9 +4851,6 @@ void SimContext::readPedsARTInputs() {
 		readAndSkipPast("ARTEffectOI",file);
 		fscanf(file, "%lf %lf", &(pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_OI][0]), &(pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_OI][1]));
 		readAndSkipPast(tmpBuf, file);
-		readAndSkipPast("ARTEffectCHRMs",file);
-		fscanf(file, "%lf %lf", &(pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_CHRMS][0]), &(pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_CHRMS][1]));
-		readAndSkipPast(tmpBuf, file);
 		readAndSkipPast("ARTEffectMort",file);
 		fscanf(file, "%lf %lf", &(pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_MORT][0]), &(pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_MORT][1]));
 		readAndSkipPast(tmpBuf, file);
@@ -4808,9 +4896,6 @@ void SimContext::readPedsARTInputs() {
 		readAndSkipPast(tmpBuf, file);
 		readAndSkipPast("ARTEffectOI",file);
 		fscanf(file, "%lf %lf", &(pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_OI][0]), &(pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_OI][1]));
-		readAndSkipPast(tmpBuf, file);
-		readAndSkipPast("ARTEffectCHRMs",file);
-		fscanf(file, "%lf %lf", &(pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_CHRMS][0]), &(pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_CHRMS][1]));
 		readAndSkipPast(tmpBuf, file);
 		readAndSkipPast("ARTEffectMort",file);
 		fscanf(file, "%lf %lf", &(pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_MORT][0]), &(pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_MORT][1]));
@@ -5692,9 +5777,6 @@ void SimContext::readAdolescentARTInputs() {
 			readAndSkipPast("ARTEffectOI",file);
 			fscanf(file, "%lf %lf", &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_OI][0][i]), &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_OI][1][i]));
 			readAndSkipPast(tmpBuf, file);
-			readAndSkipPast("ARTEffectCHRMs",file);
-			fscanf(file, "%lf %lf", &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_CHRMS][0][i]), &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_CHRMS][1][i]));
-			readAndSkipPast(tmpBuf, file);
 			readAndSkipPast("ARTEffectMort",file);
 			fscanf(file, "%lf %lf", &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_MORT][0][i]), &(artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_MORT][1][i]));
 			readAndSkipPast(tmpBuf, file);
@@ -5743,6 +5825,7 @@ void SimContext::printRunSpecsInputs(FILE* printFile){
 	fprintf(printFile, "\nMthRecARTEffC\t%d", runSpecsInputs.monthRecordARTEfficacy[2] );
 	// rand seeds 
 	fprintf(printFile, "\nRandSeedByTime\t%d", (int) runSpecsInputs.randomSeedByTime);
+	fprintf(printFile, "\nCustomFixedSeed\t%d", runSpecsInputs.fixedSeed);
 	// user locale
 	fprintf(printFile, "\nUserLocale\t%s",	runSpecsInputs.userProgramLocale.c_str());
 
@@ -5750,6 +5833,7 @@ void SimContext::printRunSpecsInputs(FILE* printFile){
 	fprintf(printFile, "\nInpVer\t%s", CepacUtil::CEPAC_INPUT_VERSION);
 	// model version
 	fprintf(printFile, "\nModelVer\t%s",runSpecsInputs.modelVersion.c_str());
+	fprintf(printFile, "\nTruncateRunAtMonth\t%d", runSpecsInputs.maxMonthNumber);
 	//user defined OI names
 	fprintf(printFile, "\nOIstrs");
 	for(int i = 0; i < OI_NUM; ++i){
@@ -5801,12 +5885,12 @@ void SimContext::printRunSpecsInputs(FILE* printFile){
 
 	fprintf(printFile, "\nDiscountRatesCost" );
 	for (int i = 0; i < NUM_DISCOUNT_RATES; i++){
-		fprintf(printFile, "\t%1.2lf", pow(runSpecsInputs.multDiscountRatesCost[i], 12.0)-1.0);
+		fprintf(printFile, "\t%1.2lf", pow(runSpecsInputs.multDiscountRatesCost[i], -12.0)-1.0);
 	}
 
 	fprintf(printFile, "\nDiscountRatesBenefit" );
 	for (int i = 0; i < NUM_DISCOUNT_RATES; i++){
-		fprintf(printFile, "\t%1.2lf", pow(runSpecsInputs.multDiscountRatesBenefit[i], 12.0)-1.0);
+		fprintf(printFile, "\t%1.2lf", pow(runSpecsInputs.multDiscountRatesBenefit[i], -12.0)-1.0);
 	}
 	
 } /* end printRunSpecsInputs */
@@ -5971,9 +6055,10 @@ void SimContext::printCohortInputs(FILE* printFile) {
 	fprintf(printFile, "\nDynamicTransmissionWarmupSize\t%d", cohortInputs.dynamicTransmWarmupSize);
 	fprintf(printFile, "\nDynamicTransmissionKeepPrEPAfterWarmup\t%d", (int) cohortInputs.keepPrEPAfterWarmup);
 	fprintf(printFile, "\nDynamicTransmissionUsePrEPDuringWarmup\t%d", (int) cohortInputs.usePrEPDuringWarmup);
-
 	fprintf(printFile, "\nTransmissionUseEndLifeHVLAdjust\t%d", (int) cohortInputs.useTransmEndLifeHVLAdjustment);
+	
 	fprintf(printFile, "\nTransmissionEndLifeAdjustCD4Threshold\t%lf", cohortInputs.transmEndLifeHVLAdjustmentCD4Threshold);
+
 	fprintf(printFile, "\nTransmissionEndLifeAdjustARTLineThreshold\t%d", cohortInputs.transmEndLifeHVLAdjustmentARTLineThreshold + 1);
 } /* end printCohortInputs */
 
@@ -6371,7 +6456,6 @@ void SimContext::printLTFUInputs(FILE* printFile) {
 	}
 	fprintf(printFile, "\nRTCMaxTimePrevOnART\t%d", ltfuInputs.maxMonthsAfterObservedFailureToRestartRegimen);
 	fprintf(printFile, "\nRTCProbTakeSameART\t%lf", ltfuInputs.probRestartRegimenWithoutObservedFailure);
-	fprintf(printFile, "\nRTCRecheckARTPolicies\t%d", (int) ltfuInputs.recheckARTStartPoliciesAtRTC );
 	fprintf(printFile, "\nRTCProbSuppByPrevOutcome\t%d", (int) ltfuInputs.useProbSuppByPrevOutcome );
 
 	fprintf(printFile, "\nRTCProbSuppPrevFail");
@@ -6792,7 +6876,6 @@ void SimContext::printARTInputs(FILE* printFile) {
 		fprintf(printFile, "\nART%dHetOutcomes\tLateFail\t%lf\t%lf\t%lf\t%lf\t%lf", artNum,
 		artInput.responseTypeThresholds[HET_OUTCOME_LATEFAIL][0],artInput.responseTypeThresholds[HET_OUTCOME_LATEFAIL][1], artInput.responseTypeValues[HET_OUTCOME_LATEFAIL][0], artInput.responseTypeValues[HET_OUTCOME_LATEFAIL][1],artInput.responseTypeExponents[HET_OUTCOME_LATEFAIL]);
 		fprintf(printFile, "\nART%dHetOutcomes\tARTEffectOI\t%lf\t%lf", artNum, artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_OI][0],artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_OI][1]);
-		fprintf(printFile, "\nART%dHetOutcomes\tARTEffectCHRMs\t%lf\t%lf", artNum, artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_CHRMS][0], artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_CHRMS][1]);
 		fprintf(printFile, "\nART%dHetOutcomes\tARTEffectMort\t%lf\t%lf",artNum, artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_MORT][0],artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_MORT][1]);
 		fprintf(printFile, "\nART%dHetOutcomes\tResist\t%lf\t%lf", artNum,artInput.responseTypeThresholds[HET_OUTCOME_RESIST][0],artInput.responseTypeThresholds[HET_OUTCOME_RESIST][1]);
 		fprintf(printFile, "\nART%dHetOutcomes\tTox\t%lf\t%lf", artNum, artInput.responseTypeThresholds[HET_OUTCOME_TOX][0],artInput.responseTypeThresholds[HET_OUTCOME_TOX][1]);
@@ -6911,8 +6994,6 @@ void SimContext::printCHRMsInputs(FILE* printFile) {
 	}
 
 	fprintf(printFile, "\nShowCHRMOutput\t%d", (int) chrmsInputs.showCHRMsOutput);
-	fprintf(printFile, "\nEnableOrphans\t%d", (int) chrmsInputs.enableOrphans);
-	fprintf(printFile, "\nShowOrphansOutput\t%d", (int) chrmsInputs.showOrphansOutput);
 	
 	//CHRMs Age Bounds
 	for (int i = 0; i < CHRM_NUM; i++) {
@@ -6932,58 +7013,85 @@ void SimContext::printCHRMsInputs(FILE* printFile) {
 
     // Square root transformation settings
 	fprintf(printFile, "\nCHRMDurationUseSqrtTrans\t%d", (int) chrmsInputs.enableCHRMSDurationSqrtTransform);
-	for (int i = 0; i < CHRM_NUM; i++) {
-		fprintf(printFile, "\nProbPrevCHRM_%s\tHIVneg", CHRM_STRS[i]);
-		for (int k = 0; k < GENDER_NUM; k++) {
-			for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
-				fprintf(printFile, "\t%lf", chrmsInputs.probPrevalentCHRMsHIVneg[i][k][l]);
+	fprintf(printFile, "\nSplineRegressionKnots");
+	for (int i = 0; i < SPLINE_REGRESSION_NUM_KNOTS; ++i){
+		fprintf(printFile, "\t%lf", chrmsInputs.splineRegressionKnots[i]);
+	}
+
+	for (int i = 0; i < 31; ++i) {
+		for (int k = 0; k < GENDER_NUM; ++k) {
+			fprintf(printFile, "\nGroup%dPrevalence\tHIVneg_%s\t%1.16lf\t%1.16lf", i+1, GENDER_STRS[k], chrmsInputs.prevalenceBaseline[i][0][k][0], chrmsInputs.prevalenceBaseline[i][1][k][0]);
+			for (int j = 0; j < SPLINE_REGRESSION_NUM_KNOTS; ++j) {
+				fprintf(printFile, "\t%1.16lf", chrmsInputs.prevalenceTerms[i][j][k][0]);
 			}
 		}
-		for (int j = CD4_NUM_STRATA - 1; j >= 0; j--) {
-			fprintf(printFile, "\nProbPrevCHRM_%s\t%s", CHRM_STRS[i], CD4_STRATA_STRS[j]);
-			for (int k = 0; k < GENDER_NUM; k++) {
-				for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
-					fprintf(printFile, "\t%lf", chrmsInputs.probPrevalentCHRMs[i][j][k][l]);
-				}
+
+		for (int k = 0; k < GENDER_NUM; ++k) {
+			fprintf(printFile, "\nGroup%dPrevalence\tHIVpos_%s\t%1.16lf\t%1.16lf", i+1, GENDER_STRS[k],chrmsInputs.prevalenceBaseline[i][0][k][1], chrmsInputs.prevalenceBaseline[i][1][k][1]);
+			for (int j = 0; j < SPLINE_REGRESSION_NUM_KNOTS; ++j) {
+				fprintf(printFile, "\t%1.16lf", chrmsInputs.prevalenceTerms[i][j][k][1]);
 			}
 		}
 	}
-	for (int i = 0; i < CHRM_NUM; i++) {
-		fprintf(printFile, "\nPrevCHRMRiskLogit\t%s", CHRM_STRS[i]);
-		for (int j = 0; j < RISK_FACT_NUM; j++) {
-			fprintf(printFile, "\t%lf", &(chrmsInputs.probPrevalentCHRMsRiskFactorLogit[i][j]));
-		}
-	}
-	for (int i = 0; i < CHRM_NUM; i++) {
+	for (int i = 0; i < 5; i++) {
 		fprintf(printFile, "\nPrevCHRMNumMonths\t%s\t%lf\t%lf", CHRM_STRS[i], chrmsInputs.prevalentCHRMsMonthsSinceStartMean[i], chrmsInputs.prevalentCHRMsMonthsSinceStartStdDev[i]);
 	}
 
-	for (int i = 0; i < CHRM_NUM; i++) {
-		fprintf(printFile, "\nPrevCHRMNumMonthsOrphans\t%s", CHRM_STRS[i]);
-		for (int j = 0; j < CHRM_ORPHANS_AGE_CAT_NUM; j++)
-			fprintf(printFile, "\t%d", chrmsInputs.prevalentCHRMsMonthsSinceStartOrphans[i][j]);
-	}
-	fprintf(printFile, "\nMinMthsSincePrevCHRMSOrphans\t%d", chrmsInputs.incidentCHRMsMonthsSincePreviousOrphans);
-	for (int i = 0; i < CHRM_NUM; i++) {
-		fprintf(printFile, "\nProbIncidCHRM_%s\tHIVneg", CHRM_STRS[i]);
-		for (int k = 0; k < GENDER_NUM; k++) {
-			for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
-				fprintf(printFile, "\t%lf", chrmsInputs.probIncidentCHRMsHIVneg[i][k][l]);
+	for (int i = 0; i < CHRM_NUM; ++i) {
+		for (int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j) {
+			fprintf(printFile, "\nIncidCHRMHistGroup%d_%s", j+1, CHRM_STRS[i]);
+			for (int k = 0; k < CHRM_NUM; ++k) {
+				fprintf(printFile, "\t%d", chrmsInputs.incidenceHistoryGroups[i][j][k]+1);
 			}
 		}
-		for (int j = CD4_NUM_STRATA - 1; j >= 0; j--) {
-			fprintf(printFile, "\nProbIncidCHRM_%s\t%s", CHRM_STRS[i], CD4_STRATA_STRS[j]);
-			for (int k = 0; k < GENDER_NUM; k++) {
-				for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
-					fprintf(printFile, "\t%lf", chrmsInputs.probIncidentCHRMs[i][j][k][l]);
+	}
+
+	for (int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j) {
+		fprintf(printFile, "\nCHRMDeathRiskHistGroup_%d", j+1);
+		
+		for (int k = 0; k < CHRM_NUM; ++k) {
+			fprintf(printFile, "\t%d", chrmsInputs.mortalityHistoryGroups[j][k]+1);
+		}
+	}
+
+	// mortality history adjustments (a and Alpha terms)
+	for(int k = 0; k < GENDER_NUM; ++k){
+		for (int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j) {
+			fprintf(printFile, "\nCHRMDeathAdjustment\tHist%d_HIVneg_%s\t%1.18lf\t%1.18lf", j+1, GENDER_STRS[k], chrmsInputs.mortalityBaseHistMultiCHRMs[0][j][0], chrmsInputs.mortalityBaseHistMultiCHRMs[1][j][0]);
+			for (int i = 0; i < SPLINE_REGRESSION_NUM_KNOTS; ++i) {
+				fprintf(printFile, "\t%1.18lf", chrmsInputs.mortalityAlphaMultiCHRMs[i][j][0][k]);
+			}
+		}
+		for (int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j) {
+			fprintf(printFile, "\nCHRMDeathAdjustment\tHist%d_HIVpos_%s\t%1.18lf\t%1.18lf", j+1, GENDER_STRS[k], chrmsInputs.mortalityBaseHistMultiCHRMs[0][j][1], chrmsInputs.mortalityBaseHistMultiCHRMs[1][j][1]);
+			for (int i = 0; i < SPLINE_REGRESSION_NUM_KNOTS; ++i) {
+				fprintf(printFile, "\t%1.18lf", chrmsInputs.mortalityAlphaMultiCHRMs[i][j][1][k]);
+			}
+		}
+	}
+	
+	// Incidence base and Beta terms
+	const char *hivStrs[CHRM_HIV_NUM_STATES] = {"HIVneg", "HIVsupp", "HIVunsupp"};
+	for (int i = 0; i < CHRM_NUM; i++) {
+		for (int k = 0; k < CHRM_HIV_NUM_STATES; ++k){
+			for (int l = 0; l < GENDER_NUM; ++l){
+				fprintf(printFile, "\nIncidBaseline_%s\t%s_%s\t%1.16lf\t%1.16lf", CHRM_STRS[i], hivStrs[k], GENDER_STRS[l], chrmsInputs.incidenceNoHistBaseTerms[i][k][l][0], chrmsInputs.incidenceNoHistBaseTerms[i][k][l][1]);
+				for(int j = 0; j < SPLINE_REGRESSION_NUM_KNOTS; ++j){
+					fprintf(printFile, "\t%1.16lf", chrmsInputs.incidenceBetaTerms[i][j][k][l]);
 				}
 			}
 		}
 	}
-	for (int i = 0; i < CHRM_NUM; i++) {
-		fprintf(printFile, "\nIncidCHRMOnARTMult\t%s", CHRM_STRS[i]);
-		for (int j = CD4_NUM_STRATA - 1; j >= 0; j--) {
-			fprintf(printFile, "\t%lf", chrmsInputs.probIncidentCHRMsOnARTMult[i][j]);
+	for (int m = 0; m < GENDER_NUM; ++m){
+		for (int i = 0; i < CHRM_NUM; i++) {
+			for(int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j){
+				for (int k = 0; k < CHRM_HIV_NUM_STATES; ++k){
+					fprintf(printFile, "\nHistIncidTerms_%s\tGroup%d%s_%s\t%1.16lf\t%1.16lf", CHRM_STRS[i], j+1, hivStrs[k], GENDER_STRS[m], chrmsInputs.incidenceHistBaseTerms[i][j][k][m][0], chrmsInputs.incidenceHistBaseTerms[i][j][k][m][1]);
+					for(int l = 0; l < SPLINE_REGRESSION_NUM_KNOTS; ++l){
+						fprintf(printFile, "\t%1.16lf", chrmsInputs.incidenceAlphaTerms[i][l][j][k][m]);
+					}
+				}
+			}
 		}
 	}
 	for (int i = 0; i < CHRM_NUM; i++) {
@@ -6992,62 +7100,75 @@ void SimContext::printCHRMsInputs(FILE* printFile) {
 			fprintf(printFile, "\t%lf", chrmsInputs.probIncidentCHRMsRiskFactorLogit[i][j]);
 		}
 	}
-	for (int i = 0; i < CHRM_NUM; i++) {
-		fprintf(printFile, "\nIncidCHRMHistoryLogit\t%s", CHRM_STRS[i]);
-		for (int j = 0; j < CHRM_NUM; j++) {
-			fprintf(printFile, "\t%lf", chrmsInputs.probIncidentCHRMsPriorHistoryLogit[i][j]);
-		}
-	}
 
 	for (int i = 0; i < CHRM_NUM; i++) {
-		for (int j = 0; j < CHRM_TIME_PER_NUM; j++) {
-			fprintf(printFile, "\nProbDeathCHRM_%s_T%d\tHIVneg", CHRM_STRS[i], j + 1);
-			for (int l = 0; l < GENDER_NUM; l++) {
-				for (int m = 0; m < CHRM_AGE_CAT_NUM; m++) {
-					fprintf(printFile, "\t%lf", chrmsInputs.probDeathCHRMsHIVneg[i][j][l][m]);
-				}
+		for (int j = 0; j < GENDER_NUM; j++) {
+			fprintf(printFile, "\nFatalIncidentCHRM_%s\t%s", CHRM_STRS[i], GENDER_STRS[j]);
+			fprintf(printFile, "\t%lf\t%lf\t%lf", chrmsInputs.probFatalIncidentCHRM[i][j], chrmsInputs.costFatalIncidentCHRM[i][j], chrmsInputs.QOLFatalIncidentCHRM[i][j]);
+		}
+
+		for (int j = 0; j < CHRM_TIME_PER_NUM; ++j){
+			fprintf(printFile, "\nDeathRiskBaseline_%s_T%d\tHIVneg_male\t%1.16lf\t%1.16lf", CHRM_STRS[i], j+1, chrmsInputs.mortalityBaseTerms[0][i][j][GENDER_MALE][0], chrmsInputs.mortalityBaseTerms[1][i][j][GENDER_MALE][0]);
+			for(int k = 0; k < SPLINE_REGRESSION_NUM_KNOTS; ++k){
+				fprintf(printFile, "\t%1.16lf", chrmsInputs.mortalityBetaTerms[k][i][j][GENDER_MALE][0]);
 			}
-			for (int k = CD4_NUM_STRATA - 1; k >= 0; k--) {
-				fprintf(printFile, "\nProbDeathCHRM_%s_T%d\t%s", CHRM_STRS[i], j + 1, CD4_STRATA_STRS[k]);
-				for (int l = 0; l < GENDER_NUM; l++) {
-					for (int m = 0; m < CHRM_AGE_CAT_NUM; m++) {
-						fprintf(printFile, "\t%lf", chrmsInputs.probDeathCHRMs[i][j][k][l][m]);
-					}
-				}
+
+			
+			fprintf(printFile, "\nDeathRiskBaseline_%s_T%d\tHIVneg_female\t%1.16lf\t%1.16lf", CHRM_STRS[i], j+1,chrmsInputs.mortalityBaseTerms[0][i][j][GENDER_FEMALE][0], chrmsInputs.mortalityBaseTerms[1][i][j][GENDER_FEMALE][0]);
+			for(int k = 0; k < SPLINE_REGRESSION_NUM_KNOTS; ++k){
+				fprintf(printFile, "\t%1.16lf", chrmsInputs.mortalityBetaTerms[k][i][j][GENDER_FEMALE][0]);
+			}
+		
+			fprintf(printFile, "\nDeathRiskBaseline_%s_T%d\tHIVpos_male\t%1.16lf\t%1.16lf", CHRM_STRS[i], j+1,chrmsInputs.mortalityBaseTerms[0][i][j][GENDER_MALE][1], chrmsInputs.mortalityBaseTerms[1][i][j][GENDER_MALE][1]);
+			for(int k = 0; k < SPLINE_REGRESSION_NUM_KNOTS; ++k){
+				fprintf(printFile, "\t%1.16lf", chrmsInputs.mortalityBetaTerms[k][i][j][GENDER_MALE][1]);
+			}
+			fprintf(printFile, "\nDeathRiskBaseline_%s_T%d\tHIVpos_female\t%1.16lf\t%1.16lf", CHRM_STRS[i], j+1,chrmsInputs.mortalityBaseTerms[0][i][j][GENDER_FEMALE][1], chrmsInputs.mortalityBaseTerms[1][i][j][GENDER_FEMALE][1]);
+			for(int k = 0; k < SPLINE_REGRESSION_NUM_KNOTS; ++k){
+				fprintf(printFile, "\t%1.16lf", chrmsInputs.mortalityBetaTerms[k][i][j][GENDER_FEMALE][1]);
 			}
 		}
 	}
-
+		
 	for (int i = 0; i < CHRM_NUM; i++) {
 		for (int j = 0; j < CHRM_TIME_PER_NUM; j++) {
-			fprintf(printFile, "\nCostCHRM_%s\tT%d", CHRM_STRS[i], j + 1);
 			for (int k = 0; k < GENDER_NUM; k++) {
+				fprintf(printFile, "\nCostCHRM_%s\tT%d_%s",CHRM_STRS[i], j + 1, GENDER_STRS[k]);
 				for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
-					fprintf(printFile, "\t%lf", chrmsInputs.costCHRMs[i][j][k][l]);
+					fprintf(printFile, "\t%1.2lf", chrmsInputs.costCHRMs[i][j][k][l]);
 				}
 			}
 		}
-		fprintf(printFile, "\nCostDeathCHRM_%s\t%lf", CHRM_STRS[i], chrmsInputs.costDeathCHRMs[i]);
 	}
-
+	// History group cost adjustments
+	for(int i = 0; i < CHRM_NUM; ++i){
+		for(int k = 0; k < CHRM_TIME_PER_NUM; ++k){
+			for(int l = 0; l < GENDER_NUM; ++l){
+				fprintf(printFile, "\nCostAdjustments_%s\tT%d_%s", CHRM_STRS[i], k+1, GENDER_STRS[l]);
+				for(int j = 0; j < CHRM_HISTORY_NUM_GROUPS; ++j){
+					fprintf(printFile, "\t%lf", chrmsInputs.costAdjustmentMultiCHRMs[i][j][k][l]);
+				}
+			}
+		}
+	}
+	fprintf(printFile, "\nCostDeathCHRM\t%lf", chrmsInputs.costDeathCHRM);
 	for (int i = 0; i < CHRM_NUM; i++) {
 		for (int j = 0; j < CHRM_TIME_PER_NUM; j++) {
-			fprintf(printFile, "\nQOLCHRM_%s\tT%d", CHRM_STRS[i], j + 1);
 			for (int k = 0; k < GENDER_NUM; k++) {
+				fprintf(printFile, "\nQOLCHRM_%s\tT%d_%s", CHRM_STRS[i], j + 1, GENDER_STRS[k]);
+
 				for (int l = 0; l < CHRM_AGE_CAT_NUM; l++) {
 					fprintf(printFile, "\t%lf", chrmsInputs.QOLModCHRMs[i][j][k][l]);
 				}
 			}
 		}	
-		fprintf(printFile, "\nQOLModDeathCHRM_%s\t%lf", CHRM_STRS[i], chrmsInputs.QOLModDeathCHRMs[i]);
 	}
-
+	fprintf(printFile, "\nQOLModDeathCHRM\t%lf", chrmsInputs.QOLModDeathCHRM);
 	fprintf(printFile, "\nQOLModMultipleCHRMs");
-	for (int i = 0; i < CHRM_NUM-1; i++) {
+	for (int i = 0; i < 9; i++) {
 		fprintf(printFile, "\t%lf", chrmsInputs.QOLModMultipleCHRMs[i]);
-	}	
+	}
 } /* end printCHRMsInputs */
-
 /* printCostInputs prints data from the Cost tab of the input sheet */
 void SimContext::printCostInputs(FILE* printFile) {
 	int i, j, k;
@@ -7618,8 +7739,7 @@ void SimContext::printTBInputs(FILE* printFile) {
 	fprintf(printFile, "\nTBDiagInitPolicyMthIntvl");
 	for (i = 0; i < TB_DIAG_INIT_POLICY_INTV_NUM; i++)
 		fprintf(printFile, "\t%d", tbInputs.TBDiagnosticsInitInterval[i]);
-	fprintf(printFile, "\nTBDiagInitMinMthsPostTreatment");
-	fprintf(printFile, "\t%d", tbInputs.TBDiagnosticsInitMinMthsPostTreat);
+
 	//Diagnostics Test order
 	fprintf(printFile, "\nTBDiagTestOrderNeverTreat");
 	for (i = 0; i < TB_DIAG_TEST_ORDER_NUM; i++)
@@ -8225,6 +8345,9 @@ void SimContext::printHIVTestInputs(FILE* printFile) {
 
 	fprintf(printFile, "\nPrEPDropoutThreshold\t%d", testingInputs.PrEPDropoutThreshold);
 	fprintf(printFile, "\nDropoutThresholdRefPrEPStart\t%d", (int) testingInputs.dropoutThresholdFromPrEPStart);
+	fprintf(printFile, "\nPrEPHIVtestAcceptProb");
+	for (i = 0; i < HIV_BEHAV_NUM; ++i)
+		fprintf(printFile, "\t%lf", testingInputs.PrEPHIVTestAcceptProb[i]);
 	fprintf(printFile, "\nPrEPInitDist");
 	for (i = 0; i < HIV_BEHAV_NUM; ++i)
 		fprintf(printFile, "\t%lf", testingInputs.PrEPInitialDistribution[i]);
@@ -8248,18 +8371,16 @@ void SimContext::printHIVTestInputs(FILE* printFile) {
 	fprintf(printFile, "\nPrEPShape");
 	for (i = 0; i < HIV_BEHAV_NUM; ++i)
 		fprintf(printFile, "\t%lf", testingInputs.PrEPShape[i]);
-	fprintf(printFile, "\nPrEPHIVtestAcceptProb");
+	
+	fprintf(printFile, "\nPrEPQoLMod");
 	for (i = 0; i < HIV_BEHAV_NUM; ++i)
-		fprintf(printFile, "\t%lf", testingInputs.PrEPHIVTestAcceptProb[i]);
-    fprintf(printFile, "\nPrEPStartupCost");
-	for (i = 0; i < HIV_BEHAV_NUM; ++i)
-		fprintf(printFile, "\t%lf", testingInputs.costPrEPInitial[i]);
+		fprintf(printFile, "\t%lf", testingInputs.PrEPQOL[i]);
     fprintf(printFile, "\nPrEPMonthlyCost");
 	for (i = 0; i < HIV_BEHAV_NUM; ++i)
 		fprintf(printFile, "\t%lf", testingInputs.costPrEPMonthly[i]);
-		fprintf(printFile, "\nPrEPQoLMod");
+    fprintf(printFile, "\nPrEPStartupCost");
 	for (i = 0; i < HIV_BEHAV_NUM; ++i)
-		fprintf(printFile, "\t%lf", testingInputs.PrEPQOL[i]);
+		fprintf(printFile, "\t%lf", testingInputs.costPrEPInitial[i]);
 
 	fprintf(printFile, "\nPrepIncidMale\thiRisk");
 	for (i = 0; i < AGE_CAT_HIV_INC; ++i) {
@@ -8961,8 +9082,6 @@ void SimContext::printPedsARTInputs(FILE* printFile) {
 
 		fprintf(printFile,"\nPedsART%dHetOutcomesEarly\tARTEffectOI\t%lf\t%lf", artNum, pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_OI][0], pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_OI][1]);
 
-		fprintf(printFile, "\nPedsART%dHetOutcomesEarly\tARTEffectCHRMs\t%lf\t%lf", artNum, pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_CHRMS][0], pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_CHRMS][1]);
-
 		fprintf(printFile,"\nPedsART%dHetOutcomesEarly\tARTEffectMort\t%lf\t%lf", artNum, pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_MORT][0], pedsART.responseTypeThresholdsEarly[HET_OUTCOME_ARTEFFECT_MORT][1]);
 
 		fprintf(printFile,"\nPedsART%dHetOutcomesEarly\tResist\t%lf\t%lf", artNum, pedsART.responseTypeThresholdsEarly[HET_OUTCOME_RESIST][0], pedsART.responseTypeThresholdsEarly[HET_OUTCOME_RESIST][1]);
@@ -8988,8 +9107,6 @@ void SimContext::printPedsARTInputs(FILE* printFile) {
 		fprintf(printFile,"\nPedsART%dHetOutcomesLate\tLateFail\t%lf\t%lf\t%lf\t%lf\t%lf", artNum, pedsART.responseTypeThresholdsLate[HET_OUTCOME_LATEFAIL][0], pedsART.responseTypeThresholdsLate[HET_OUTCOME_LATEFAIL][1], pedsART.responseTypeValuesLate[HET_OUTCOME_LATEFAIL][0], pedsART.responseTypeValuesLate[HET_OUTCOME_LATEFAIL][1], pedsART.responseTypeExponentsLate[HET_OUTCOME_LATEFAIL]);
 
 		fprintf(printFile,"\nPedsART%dHetOutcomesLate\tARTEffectOI\t%lf\t%lf", artNum, pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_OI][0], pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_OI][1]);
-
-		fprintf(printFile,"\nPedsART%dHetOutcomesLate\tARTEffectCHRMs\t%lf\t%lf", artNum, pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_CHRMS][0], pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_CHRMS][1]);
 
 		fprintf(printFile,"\nPedsART%dHetOutcomesLate\tARTEffectMort\t%lf\t%lf", artNum, pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_MORT][0], pedsART.responseTypeThresholdsLate[HET_OUTCOME_ARTEFFECT_MORT][1]);
 
@@ -9606,8 +9723,6 @@ void SimContext::printAdolescentARTInputs(FILE* printFile) {
 			fprintf(printFile,"\nAYAART%dHetOutcomes\tLateFail\t%lf\t%lf\t%lf\t%lf\t%lf", artNum, artInput.responseTypeThresholds[HET_OUTCOME_LATEFAIL][0][i], artInput.responseTypeThresholds[HET_OUTCOME_LATEFAIL][1][i], artInput.responseTypeValues[HET_OUTCOME_LATEFAIL][0][i], artInput.responseTypeValues[HET_OUTCOME_LATEFAIL][1][i], artInput.responseTypeExponents[HET_OUTCOME_LATEFAIL][i]);
 
 			fprintf(printFile,"\nAYAART%dHetOutcomes\tARTEffectOI\t%lf\t%lf", artNum, artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_OI][0][i], artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_OI][1][i]);
-
-			fprintf(printFile,"\nAYAART%dHetOutcomes\tARTEffectCHRMs\t%lf\t%lf", artNum, artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_CHRMS][0][i], artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_CHRMS][1][i]);
 
 			fprintf(printFile,"\nAYAART%dHetOutcomes\tARTEffectMort\t%lf\t%lf", artNum, artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_MORT][0][i], artInput.responseTypeThresholds[HET_OUTCOME_ARTEFFECT_MORT][1][i]);
 

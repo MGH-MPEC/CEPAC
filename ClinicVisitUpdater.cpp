@@ -417,7 +417,6 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 			int currRegimen = patient->getARTState()->currRegimenNum;
 			const SimContext::ARTInputs *artInput = simContext->getARTInputs(currRegimen);
 			if (patient->getARTState()->numFailedResupp < artInput->maxRestartAttempts){
-				SimContext::RESP_TYPE responseType = patient->getARTState()->responseTypeCurrRegimen[SimContext::HET_OUTCOME_RESTART];
 				double probRestart = patient->getARTState()->probRestartAfterFail;
 				double randNum = CepacUtil::getRandomDouble(60090, patient);
 				if (randNum < probRestart) {
@@ -560,13 +559,12 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 	bool stiRestart = false;
 	if (!patient->getARTState()->isOnART) {
 		// If returning to care and was on ART when lost, ART should be restarted
-		if ((patient->getMonitoringState()->currLTFUState == SimContext::LTFU_STATE_RETURNED && patient->getMonitoringState()->monthOfLTFUStateChange == patient->getGeneralState()->monthNum)){
-			rtcStart = true;
-		}
-		// Check whether they should restart automatically due to RTC
-		if(rtcStart && !simContext->getLTFUInputs()->recheckARTStartPoliciesAtRTC && patient->getARTState()->hasNextRegimenAvailable &&
-		patient->getMonitoringState()->wasOnARTWhenLostToFollowUp) {
-			startNextART = true;
+		if ((patient->getMonitoringState()->currLTFUState == SimContext::LTFU_STATE_RETURNED) &&
+			(patient->getMonitoringState()->monthOfLTFUStateChange == patient->getGeneralState()->monthNum) &&
+			patient->getARTState()->hasNextRegimenAvailable &&
+			patient->getMonitoringState()->wasOnARTWhenLostToFollowUp) {
+				startNextART = true;
+				rtcStart = true;
 		}
 		// If currently on STI interruption, evaluate STI restart criteria
 		else if (patient->getARTState()->currSTIState == SimContext::STI_STATE_INTERRUPT) {
@@ -879,7 +877,7 @@ void ClinicVisitUpdater::performARTProgramUpdates() {
 				if (!patient->getARTState()->indivCD4PercentageEnvelope.isActive) {
 					setCD4EnvelopeRegimen(SimContext::ENVL_CD4_PERC_INDIV, currRegimen);
 					setCD4EnvelopeSlope(SimContext::ENVL_CD4_PERC_INDIV, cd4PercSlope);
-				}
+				}	
 			}
 		} // end if (efficacy == SimContext::ART_EFF_SUCCESS)
 

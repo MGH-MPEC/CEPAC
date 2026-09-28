@@ -18,6 +18,4 @@ public:
 	/* performMonthlyUpdates perform all of the state and statistics updates for a simulated month */
 	void performMonthlyUpdates();
 
-private:
-
 };

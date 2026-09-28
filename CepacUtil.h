@@ -21,7 +21,6 @@ public:
 	static const char *FILE_EXTENSION_FOR_TRACE;
 	static const char *FILE_EXTENSION_FOR_OUTPUT;
 	static const char *FILE_EXTENSION_FOR_COSTS_OUTPUT;
-	static const char *FILE_EXTENSION_FOR_ORPHAN_OUTPUT;
 	static const char *FILE_EXTENSION_FOR_INPUT;
 	static const char *FILE_EXTENSION_INPUT_SEARCH_STR;
 	static const char *FILE_NAME_SUMMARIES;
@@ -43,8 +42,9 @@ public:
 	static void getTimeString(char *buffer, int bufsize);
 
 	/* Functions and state variables for generating uniform and gaussian random numbers */
-	static void setRandomSeedType(bool useTimeSeed);
+	static long setRandomSeedType(bool useTimeSeed);
 	static void setFixedSeed(Patient *patient);
+	static void setCustomFixedSeed(Patient *patient, int seed);
 	static double getRandomDouble(int callSiteId, Patient *patient);
 	static double getRandomGaussian(double mean, double stdDev, int callSiteId, Patient *patient);
 	static int getRandomDiscrete(int min, int numOutcomes);
@@ -58,6 +58,7 @@ public:
 	static double probToLogit(double prob);
 	static double logitToProb(double logit);
 	static double probLogitAdjustment(double prob, double logitAdjust);
+	static double rateToLogit(double rate);
 
 	/* Functions for opening and closing files */
 	static bool fileExists(const char *filename);
@@ -69,20 +70,35 @@ public:
  *
  * \param useTimeSeed a boolean that determines whether to use fixed or random seed: if true, use random, else use fixed
  **/
-inline void CepacUtil::setRandomSeedType(bool useTimeSeed) {
+inline long CepacUtil::setRandomSeedType(bool useTimeSeed) {
 	useRandomSeedByTime = useTimeSeed;
-	if (useRandomSeedByTime)
-		mtRand.seed((unsigned int) time(0));
-	else
+	if (useRandomSeedByTime){
+		struct timeval localTime;
+		gettimeofday(&localTime, NULL); 
+		mtRand.seed(localTime.tv_sec*1000000 + localTime.tv_usec);
+		return localTime.tv_sec*1000000 + localTime.tv_usec;
+	}
+	else{
 		mtRand.seed(8675309);
+		return 8675309;
+	}
 } /* end setRandomSeedType */
 
-/** \brief setfixed seed type sets the seed using the patient number
+/** \brief setfixedSeed sets the seed using the patient number
  *
  */
 inline void CepacUtil::setFixedSeed(Patient *patient){
 	mtRand.seed(patient->getGeneralState()->patientNum);
 }/* end setFixedSeed */
+
+/** \brief setCustomFixedSeed sets the seed using the patient number and user input
+ *
+ */
+inline void CepacUtil::setCustomFixedSeed(Patient *patient, int seed){
+	string patientId = to_string(patient->getGeneralState()->patientNum);
+	patientId.append(to_string(seed));
+	mtRand.seed(stol(patientId));
+}/* end setCustomFixedSeed */
 
 /** \brief getRandomDouble returns a random number within the range [0,1)
  *
@@ -199,4 +215,15 @@ inline double CepacUtil::logitToProb(double logit) {
 inline double CepacUtil::probLogitAdjustment(double prob, double logitAdjust) {
 	return logitToProb(probToLogit(prob) + logitAdjust);
 }
+
+/** \brief rateToLogit takes a rate and converts it to a logit
+ *
+ * \f$ log(exp(rate) - 1) \f$
+ * \param rate a double representing the rate which will be converted to a logit
+ * \return a double representing the logit calculated from this rate
+ **/
+inline double CepacUtil::rateToLogit(double rate) {
+	return log(exp(rate) - 1);
+}
+
 

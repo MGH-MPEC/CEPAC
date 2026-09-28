@@ -90,7 +90,7 @@ public:
 		//Toxicity costs
 		double costsToxicity;
 
-		//death costs
+		//death costs - only includes the type-stratified death costs (basic causes from Cost tab + Active TB)
 		double costsDeath;
 		double costsDeathCategory[SimContext::COST_NUM_TYPES];
 

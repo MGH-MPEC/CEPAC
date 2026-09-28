@@ -11,9 +11,9 @@ CepacUtil::~CepacUtil(void)
 
 /* Constant string values for CEPAC version and file/directory information */
 /** The CEPAC Input Version to match that from the .in file */
-const char *CepacUtil::CEPAC_INPUT_VERSION = "20211212";
+const char *CepacUtil::CEPAC_INPUT_VERSION = "20221206";
 /** CEPAC version string: the version label commonly used in CEPAC vernacular */
-const char *CepacUtil::CEPAC_VERSION_STRING = "50dMDLT";
+const char *CepacUtil::CEPAC_VERSION_STRING = "50dCHRMs";
 /** The compile date of the most recent release */
 const char *CepacUtil::CEPAC_EXECUTABLE_COMPILED_DATE = "2026-08-31";
 /** .tmp */
@@ -24,8 +24,6 @@ const char *CepacUtil::FILE_EXTENSION_FOR_TRACE = ".txt";
 const char *CepacUtil::FILE_EXTENSION_FOR_OUTPUT = ".out";
 /** .cout */
 const char *CepacUtil::FILE_EXTENSION_FOR_COSTS_OUTPUT = ".cout";
-/** .orph */
-const char *CepacUtil::FILE_EXTENSION_FOR_ORPHAN_OUTPUT = ".orph";
 /** .in */
 const char *CepacUtil::FILE_EXTENSION_FOR_INPUT = ".in";
 /** *.in */

@@ -64,12 +64,8 @@ protected:
 	void setInitialTBTreatmentState();
 	/* countInitialTBState counts the TB state/strain at entry -- only should be called after these have been set! */
 	void countInitialTBState();
-	/* incrementMonth updates the simulation month number and patient age */
+	/* incrementMonth updates the simulation month number and patient age, and checks whether new discount factors need to be calculated for the next month */
 	void incrementMonth();
-	/* incrementDiscountFactor adjusts the discounting factor */
-	void incrementDiscountFactor(double amount);
-	/* incrementMultDiscountFactor adjusts the discounting factor */
-	void incrementMultDiscountFactor(double amountCost, double amountBenefit, int i);
 	/* resetQOL resets the quality of life factor back to the background value for the patient's age in years and gender*/
 	void resetQOL();
 	/* accumulateQOLModifier accumulates the QOL in one of 4 ways, defined by the user. It performs operations that modify the existing value by the new amount */
@@ -372,8 +368,24 @@ protected:
 	/* setTBInitPolicyIntervalEligible sets eligibility for interval-based TB testing initiation policy */
 	void setTBInitPolicyIntervalEligible(bool isEligible);
 
+	/* logCHRMPrevalenceGroup records which CHRM prevalence group patients draw for (for validation)*/
+	void logCHRMPrevalenceGroup(int prevGroup);
+	/* drawStageDuration determines how long the next CHRM stage will last after finishing the current stage */
+	int drawStageDuration(int chrmNum, int currStage);
 	/* setTrueCHRMsState updates the patients state for occurrence of CHRMs diseases */
-	void setTrueCHRMsState(int chrmNum, bool hasCHRM, bool isInitial = false, int monthsStart = 0);
+	void setTrueCHRMsState(int chrmNum, bool isInitial = false, int monthsStart = 0);
+	/* setCHRMStage sets the stage of the specified CHRM  */
+	void setCHRMStage(int chrmNum, bool isNewCHRM, int monthOfStart);
+	/* setInitialCHRMHistory sets patients to have no CHRMs and no CHRM history groups at model entry */
+	void setInitialCHRMHistory();
+	/* setCHRMHistoryGroups checks for new CHRM history groups which are used to adjust incidence, mortality and costs when people have multiple CHRMs and updates the adjustments */
+	void setCHRMHistoryGroups(bool isInitial);
+	/* setCHRMHIVState updates the HIV state used for CHRM stratification and updates formula terms for the new stratum */
+	void setCHRMHIVState(SimContext::CHRM_HIV_STATE hivState);
+	/* setCHRMMortRisks updates all CHRM mortality formula terms upon model entry or HIV infection */
+	void setCHRMMortRisks(bool atInit);
+	/* updateCHRMMortStage updates CHRM mortality formula beta terms upon entering a new CHRM stage  */
+	void updateCHRMMortStage(int chrmNum, bool isNewCHRM);
 	/* setInitialOIHistory updates the patient state for initial OI history */
 	void setInitialOIHistory(bool hasHistory[SimContext::OI_NUM]);
 	/* setOIHistory updates the patient state for OI history, called at end of month
@@ -386,7 +398,9 @@ protected:
 	/* clearMortalityRisks clears the list of possible death risks for the month */
 	void clearMortalityRisks();
 	/* addMortalityRisk adds a new risk of death for the month */
-	void addMortalityRisk(SimContext::DTH_CAUSES causeOfDeath, double probDeath, double costDeath = 0.0);
+	void addMortalityRisk(SimContext::DTH_CAUSES causeOfDeath, double probDeath, double QOLDeath = SimContext::QOL_NULL_VALUE, double costDeath = 0.0);
+	/* setCHRMDeathRateRatio sets the death rate ratio from the patient's current CHRMs for the month */
+	void setCHRMDeathRateRatio(double rateRatio);
 	/* setCauseOfDeath updates the patient state to reflect that death has occurred */
 	void setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath);
 	/* setMaternalDeath updates the patient state for pediatric maternal death */
@@ -488,7 +502,7 @@ protected:
 	void incrementCostsAcuteOITreatment(const double *costArray, double multiplier = 1.0);
 	/* incrementCostsAcuteOIUntreated adds a cost of an untreated acute OI to the patients total costs,*/
 	void incrementCostsAcuteOIUntreated(const double *costArray, double multiplier = 1.0);
-	/* incrementCostsDeath adds a Death cost to the patients total costs,*/
+	/* incrementCostsDeath takes an array of death costs and adds them to the patient's total costs,*/
 	void incrementCostsDeath(const double *costArray, double percent, double multiplier = 1.0);
 	/* incrementCostsMisc adds a miscellaneous cost to the patients total costs,
 		overloaded to take in either a single cost value or a COST_NUM_TYPES sized array of costs */
@@ -544,8 +558,8 @@ protected:
 	int getAgeCategoryLinkageStats(int ageMonths);
 	/* getAgeCategoryCHRMs returns the CHRMs age category for the given age */
 	int getAgeCategoryCHRMs(int ageMonths, int CHRMType);
-	/* getAgeCategoryCHRMsMthsStart returns the patient age category to be used when Orphans are enabled to determine the age in months ('months since start') of any children ('prevalent CHRMs') the patient has at model start */
-	int getAgeCategoryCHRMsMthsStart(int ageMonths);
+	/* getAgeCategoryCombinedCHRMs returns the combined CHRM output age category for the given age */
+	int getAgeCategoryCombinedCHRMs(int ageMonths);
 	/* getAgeCategoryCD4Metric returns the age category that determines the CD4 metric used if the patient becomes HIV+ */
 	SimContext::PEDS_CD4_AGE_CAT getAgeCategoryCD4Metric(int ageMonths);
 	/* getAgeCategoryPediatrics returns the Pediatrics module age category for the given age */
@@ -576,9 +590,6 @@ private:
 	/* getTimeSummary returns a non-const pointer to the TimeSummary object for the current time period,
 		creates a new one if needed or returns null if not keeping longitudinal stats */
 	RunStats::TimeSummary *getTimeSummaryForUpdate();
-	/* getOrphanStatsForUpdate returns a non-const pointer to the orphanStats object for the current time period,
-		creates a new one if needed or returns null if not keeping longitudinal stats */
-	RunStats::OrphanStats *getOrphanStatsForUpdate();
 	/* incrementCostsCommon increases all general cost stats that are independent of the type of cost,
 		overloaded to take in either a single cost value or a COST_NUM_TYPES sized array of costs */
 	void incrementCostsCommon(double cost, double percent);

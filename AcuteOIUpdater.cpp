@@ -297,7 +297,7 @@ SimContext::OI_TYPE AcuteOIUpdater::determineAcuteOI() {
 				(1 - fractionOfBenefit) * simContext->getAdolescentInputs()->monthlyOIProbOffART[minCD4Strata][i][histType][ageCatAdolescent];
 
 			/** Adjust for ART effect */
-			if (patient->getARTState()->applyARTEffect) {
+			if (patient->getARTState()->applyARTEffect && patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_OI] > 0.0) {
 				double probOIOnART =  fractionOfBenefit * simContext->getAdolescentInputs()->monthlyOIProbOnART[currCD4Strata][i][histType][ageCatAdolescent]+
 						(1 - fractionOfBenefit) * simContext->getAdolescentInputs()->monthlyOIProbOnART[minCD4Strata][i][histType][ageCatAdolescent];
 
@@ -318,7 +318,7 @@ SimContext::OI_TYPE AcuteOIUpdater::determineAcuteOI() {
 				probOI[i] = fractionOfBenefit * natHist->monthlyOIProbOffART[currCD4Strata][i][histType] +
 					(1 - fractionOfBenefit) * natHist->monthlyOIProbOffART[minCD4Strata][i][histType];
 				/** Adjust for ART effect */
-				if (patient->getARTState()->applyARTEffect) {
+				if (patient->getARTState()->applyARTEffect && patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_OI] > 0.0) {
 					double rateMult = simContext->getNatHistInputs()->monthlyOIProbOnARTMult[currCD4Strata][i];
 					/** Adjust multiplier between full ART effect and no ART effect according
 						to the factor from the ART response type (heterogeneity)*/
@@ -330,7 +330,7 @@ SimContext::OI_TYPE AcuteOIUpdater::determineAcuteOI() {
 				/** If SimContext::PEDS_AGE_LATE, use the late childhood OI probabilities */
 				probOI[i] = simContext->getPedsInputs()->probAcuteOILate[i][currCD4Strata][histType];
 				/* If on ART, adjust for heterogeneity based pediatric ART effect */
-				if (patient->getARTState()->applyARTEffect) {
+				if (patient->getARTState()->applyARTEffect && patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_OI] > 0.0) {
 					double rateMult = simContext->getPedsInputs()->monthlyOIProbOnARTMultLate[currCD4Strata][i];
 					// Adjust multiplier between full ART effect and no ART effect according
 					//	to the factor from the ART response type
@@ -343,7 +343,7 @@ SimContext::OI_TYPE AcuteOIUpdater::determineAcuteOI() {
 				SimContext::PEDS_CD4_PERC cd4PercStrata = patient->getDiseaseState()->currTrueCD4PercentageStrata;
 				probOI[i] = simContext->getPedsInputs()->probAcuteOIEarly[i][pedsAgeCat][cd4PercStrata][histType];
 				/** If on ART, adjust for heterogeneity based pediatric ART effect */
-				if (patient->getARTState()->applyARTEffect) {
+				if (patient->getARTState()->applyARTEffect && patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_OI] > 0.0) {
 					double rateMult = 1.0;
 					int monthsOnART = patient->getGeneralState()->monthNum - patient->getARTState()->monthOfCurrRegimenStart;
 					if (monthsOnART <= simContext->getPedsInputs()->stageBoundsMonthlyOIProbOnARTMultEarly[0])
@@ -482,7 +482,7 @@ void AcuteOIUpdater::determineDeathByOI(SimContext::OI_TYPE oiType) {
 
 	/** If risk of death is non-zero, add to the monthly mortality risk */
 	if (probDeath > 0) {
-		addMortalityRisk((SimContext::DTH_CAUSES) oiType, probDeath);
+		addMortalityRisk((SimContext::DTH_CAUSES) oiType, probDeath, simContext->getQOLInputs()->deathBasicQOL[oiType]);
 	}
 } /* end determineDeathByOI */
 

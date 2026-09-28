@@ -281,7 +281,7 @@ void HIVTestingUpdater::performRegularScreeningUpdates() {
 	/** Return if this is not the month of the next test */
 	if (!patient->getMonitoringState()->hasScheduledHIVTest ||
 		(patient->getGeneralState()->monthNum < patient->getMonitoringState()->monthOfScheduledHIVTest)){
-			return;
+		return;
 	}
 
 	SimContext::HIV_INF infectedState = patient->getDiseaseState()->infectedHIVState;

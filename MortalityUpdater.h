@@ -16,4 +16,9 @@ public:
 	void performInitialUpdates();
 	/* performMonthlyUpdates perform all of the state and statistics updates for a simulated month */
 	void performMonthlyUpdates();
+
+private:
+	/* accumulateDeathQOLModifier determines which death QOL modifier to use for the cause of death, if any, and applies it */
+	void accumulateDeathQOLModifier(double deathQOL);
+
 };

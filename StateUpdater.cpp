@@ -59,10 +59,7 @@ void StateUpdater::initializePatient(int patientNum, bool tracingEnabled) {
 		patient->generalState.multDiscCosts[i] = 0;
 		patient->generalState.multDiscLMs[i] = 0;
 		patient->generalState.multDiscQALMs[i] = 0;
-		patient->generalState.multDiscFactorCost[i] = 1.0;
-		patient->generalState.multDiscFactorBenefit[i] = 1.0;
 	}
-	patient->generalState.discountFactor = 1.0;
 	patient->generalState.loggedPatientOIs = false;
 	patient->diseaseState.isAlive = true;
 	patient->diseaseState.useHEUMortality = false;
@@ -184,10 +181,10 @@ void StateUpdater::setInitialTBTreatmentState() {
 			patient->tbState.everCompletedTreatmentOrEmpiric = false;
 			if(monthsSinceInitTreatStop < simContext->getTBInputs()->monthsToLongTermEffectsLTFU + 1){
 				monthsSinceInitTreatStop = simContext->getTBInputs()->monthsToLongTermEffectsLTFU + 1;
+				}
 			}
-		}
-		// Previously Treated
-		else{
+			// Previously Treated
+			else{
 			patient->tbState.everCompletedTreatmentOrEmpiric = true;
 			if(monthsSinceInitTreatStop < 1){
 				monthsSinceInitTreatStop = 1;
@@ -219,12 +216,22 @@ void StateUpdater::setInitialTBTreatmentState() {
  *
  *  Also resets the age categories using helper functions
  * \see StateUpdater::getAgeCategoryHIVInfection(int)
+ * \see StateUpdater::getAgeCategoryHeterogeneity
+ * \see StateUpdater::getAgeCategoryCost(int)
  * \see StateUpdater::getAgeCategoryCHRMs(int)
+ * \see StateUpdater::getAgeCategoryCD4Metric(int)
  * \see StateUpdater::getAgeCategoryPediatrics(int)
+ * \see StateUpdater::getAgeCategoryPediatricsCost(int)
+ * \see StateUpdater::getAgeCategoryPediatricsARTCost(int)
+ *  And calculates new discount factors if this month has not been reached yet during this run
+ * \see RunStats::addDiscountFactor(int)
  *
  * */
 void StateUpdater::incrementMonth() {
 	patient->generalState.monthNum++;
+	if(patient->generalState.monthNum >= runStats->discountFactors.size()){
+		runStats->addDiscountFactor(patient->generalState.monthNum);
+	}
 	patient->generalState.ageMonths++;
 
 	// Update the HIV infection and pediatrics age category
@@ -236,27 +243,6 @@ void StateUpdater::incrementMonth() {
 	patient->pedsState.ageCategoryPedsCost = getAgeCategoryPediatricsCost(patient->generalState.ageMonths);
 	patient->pedsState.ageCategoryPedsARTCost = getAgeCategoryPediatricsARTCost(patient->generalState.ageMonths);
 } /* end incrementMonth */
-
-/** \brief incrementDiscountFactor adjusts the discounting factor for each new month
- *
- * \param amount a double, the inverse of which is multiplied by the current discount factor
- *
- * \f$DiscountFactor_{new} = \frac{1}{amount} * DiscountFactor_{old}\f$
- * */
-void StateUpdater::incrementDiscountFactor(double amount) {
-	patient->generalState.discountFactor *= (1 / amount);
-} /* end incrementDiscountFactor */
-
-/** \brief incrementMultDiscountFactor adjusts the discounting factor for each new month when using multiple discount factors
- *
- * \param amount a double, the inverse of which is multiplied by the current discount factor
- *
- * \f$DiscountFactor_{new} = \frac{1}{amount} * DiscountFactor_{old}\f$
- * */
-void StateUpdater::incrementMultDiscountFactor(double amountCost, double amountBenefit, int i) {
-	patient->generalState.multDiscFactorCost[i] *= (1 / amountCost);
-	patient->generalState.multDiscFactorBenefit[i] *= (1/ amountBenefit);
-} /* end incrementDiscountFactor */
 
 /** \brief resetQOL resets the quality of life factor back to the background value for the patient's age in years and gender
  **/
@@ -314,7 +300,7 @@ void StateUpdater::setHIVIncReducMultiplier(double reducMult){
  *
  *	\param infectedState a SimContext::HIV_INF (HIV infection state) to set the patient to
  *	\param isInitial a bool marking whether or not this is an initial (i.e. prevalent) case or not (i.e. incident case)
- *  \param resetTimeOfInfection if infectedState is not negative, this bool marks whether the HIV infection occurred this month (not shifting between HIV+ states)
+ *  \param resetTimeOfInfection if infectedState is not negative, this bool marks whether the HIV infection occurred this month 
  *  \param isHighRisk a bool defaulting to true marking whether or not the patient is high risk; 
  * this only matters for people who start the model HIV-negative and draw from a different incident 
  * infection distribution/ PrEP inputs; others default to true
@@ -524,7 +510,7 @@ void StateUpdater::setMaternalHVLStatus(bool isLow, bool isInitial){
 
 /** \brief updatePedsNeverExposed performs updates on HIV negative children who were never exposed to HIV
  * 
- * \param atDeath a bool defaulting to false for whether we are logging a patient at death; they were never exposed if they die during breastfeeding from an HIV negative mother. 
+ * \param atDeath a bool defaulting to false for whether we are logging a patient at death or at live exit from a truncated run; they were never exposed if they die during breastfeeding from an HIV negative mother. 
 */
 void StateUpdater::updatePedsNeverExposed(bool atDeath){
 	// Check whether the child qualifies as never having been exposed to HIV 
@@ -2830,7 +2816,7 @@ void StateUpdater::setNextARTRegimen(bool hasNext, int artLineNum, bool isResupp
 
 } /* end setNextARTRegimen */
 
-/** \brief incrementMonthsUnsuccessfulART increments the number of months on failed ART stratified by HVL */
+/** \brief incrementMonthsUnsuccessfulART increments the number of months on failed ART stratified by HVL and regimen */
 void StateUpdater::incrementMonthsUnsuccessfulART() {
 	patient->artState.numMonthsOnUnsuccessfulByRegimen[patient->artState.currRegimenNum]++;
 	SimContext::HVL_STRATA hvlStrata = patient->diseaseState.currTrueHVLStrata;
@@ -3119,7 +3105,7 @@ void StateUpdater::setTBDiseaseState(SimContext::TB_STATE newTBState, bool isInf
 		if (newTBState == SimContext::TB_STATE_PREV_TREATED || newTBState == SimContext::TB_STATE_TREAT_DEFAULT){
 			patient->tbState.observedHistActiveTBAtEntry = true;
 		}
-	}	
+	}
 	if (newTBState != SimContext::TB_STATE_UNINFECTED)
 		tbStrain = patient->tbState.currTrueTBResistanceStrain;
 
@@ -3674,11 +3660,11 @@ void StateUpdater::performTBDiagnosis(int currIndex, bool atInit){
 			else
 				probLink = simContext->getTBInputs()->probLinkTBTreatmentNonIntegrated;
 			if (randNum < probLink){
-				willLink = true;
-			}
+					willLink = true;
+				}
 			//reset tests - pending DST results may still be returned (and potentially used to update treatment if they linked) but otherwise they have completed the algorithm
-			resetTBTesting(false, false);
-		}
+				resetTBTesting(false, false);
+			}
 		else{
 			// Past positive TB diagnoses can be cleared if no changes in state have occurred since self-cure
 			if(patient->tbState.isSelfCured){
@@ -3694,57 +3680,57 @@ void StateUpdater::performTBDiagnosis(int currIndex, bool atInit){
 		}
 	}	
 	if(willLink){		
-		//Set their TB state to in care
-		setTBCareState(SimContext::TB_CARE_IN_CARE);
-		// Output tracing if enabled
-		if (patient->generalState.tracingEnabled) {
-			tracer->printTrace(1, "**%d LINKING TO TB CARE\n", patient->generalState.monthNum);
-		}
-
-		//If patient is on empiric treatment transition them to real treatment
-		if (patient->tbState.isOnEmpiricTreatment){
-			//If patient has observed strain and empiric treatment is for different strain do not transition
-			bool doTransition = true;
-			if (patient->tbState.hasObservedTBResistanceStrain){
-				SimContext::TB_STRAIN obsvStrain = patient->tbState.currObservedTBResistanceStrain;
-				if (simContext->getTBInputs()->empiricTreatmentNum[obsvStrain] != patient->tbState.currEmpiricTreatmentNum)
-					doTransition = false;
-			}
-			if(doTransition)
-				transitionEmpiricToRealTreatment();
-		}
-		// If patient is HIV Pos and has not yet linked to HIV care, roll for detection and schedule initial visit if so
-		if (patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG && !patient->monitoringState.isLinked){
-			double randNum = CepacUtil::getRandomDouble(140080, patient);
-			double probDet = 0;
-			if (simContext->getTBInputs()->isIntegrated)
-				probDet = simContext->getTBInputs()->probHIVDetUponLinkageIntegrated;
-			else
-				probDet = simContext->getTBInputs()->probHIVDetUponLinkageNonIntegrated;
-
-			if (randNum < probDet) {
-				if(patient->monitoringState.isDetectedHIVPositive){
-					setDetectedHIVState(true, SimContext::HIV_DET_TB_PREV_DET);
-					setLinkedState(true, SimContext::HIV_DET_TB_PREV_DET);
-				}	
-				else{
-					setDetectedHIVState(true, SimContext::HIV_DET_TB);
-					setLinkedState(true, SimContext::HIV_DET_TB);
-				}
-
-				// Set next month as a clinic visit
-				scheduleInitialClinicVisit(patient->generalState.monthNum +1);
-				if (patient->generalState.tracingEnabled){
-					tracer->printTrace(1, "**%d HIV DETECTED AND LINKED BY TB;\n", patient->generalState.monthNum);
-				}
-			}
-		}
-		//If they are HIV LTFU from an integrated TB/HIV clinic, check whether they should automatically be returned to care
-		else if(patient->monitoringState.careState == SimContext::HIV_CARE_LTFU && simContext->getTBInputs()->isIntegrated && simContext->getTBInputs()->RTCForHIVUponLinkageIntegrated){
-			setCurrLTFUState(SimContext::LTFU_STATE_RETURNED);
+			//Set their TB state to in care
+			setTBCareState(SimContext::TB_CARE_IN_CARE);
 			// Output tracing if enabled
 			if (patient->generalState.tracingEnabled) {
-				tracer->printTrace(1, "**%d PATIENT RETURNED TO CARE;\n", patient->generalState.monthNum);
+				tracer->printTrace(1, "**%d LINKING TO TB CARE\n", patient->generalState.monthNum);
+			}
+
+			//If patient is on empiric treatment transition them to real treatment
+			if (patient->tbState.isOnEmpiricTreatment){
+				//If patient has observed strain and empiric treatment is for different strain do not transition
+				bool doTransition = true;
+				if (patient->tbState.hasObservedTBResistanceStrain){
+					SimContext::TB_STRAIN obsvStrain = patient->tbState.currObservedTBResistanceStrain;
+					if (simContext->getTBInputs()->empiricTreatmentNum[obsvStrain] != patient->tbState.currEmpiricTreatmentNum)
+						doTransition = false;
+				}
+				if(doTransition)
+					transitionEmpiricToRealTreatment();
+			}
+			// If patient is HIV Pos and has not yet linked to HIV care, roll for detection and schedule initial visit if so
+			if (patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG && !patient->monitoringState.isLinked){
+				double randNum = CepacUtil::getRandomDouble(140080, patient);
+				double probDet = 0;
+				if (simContext->getTBInputs()->isIntegrated)
+					probDet = simContext->getTBInputs()->probHIVDetUponLinkageIntegrated;
+				else
+					probDet = simContext->getTBInputs()->probHIVDetUponLinkageNonIntegrated;
+
+				if (randNum < probDet) {
+					if(patient->monitoringState.isDetectedHIVPositive){
+						setDetectedHIVState(true, SimContext::HIV_DET_TB_PREV_DET);
+						setLinkedState(true, SimContext::HIV_DET_TB_PREV_DET);
+					}	
+					else{
+						setDetectedHIVState(true, SimContext::HIV_DET_TB);
+						setLinkedState(true, SimContext::HIV_DET_TB);
+					}
+
+					// Set next month as a clinic visit
+					scheduleInitialClinicVisit(patient->generalState.monthNum +1);
+					if (patient->generalState.tracingEnabled){
+						tracer->printTrace(1, "**%d HIV DETECTED AND LINKED BY TB;\n", patient->generalState.monthNum);
+					}
+				}
+			}
+			//If they are HIV LTFU from an integrated TB/HIV clinic, check whether they should automatically be returned to care
+			else if(patient->monitoringState.careState == SimContext::HIV_CARE_LTFU && simContext->getTBInputs()->isIntegrated && simContext->getTBInputs()->RTCForHIVUponLinkageIntegrated){
+				setCurrLTFUState(SimContext::LTFU_STATE_RETURNED);
+				// Output tracing if enabled
+				if (patient->generalState.tracingEnabled) {
+					tracer->printTrace(1, "**%d PATIENT RETURNED TO CARE;\n", patient->generalState.monthNum);
 			}
 		}
 	} //end if link to TB care
@@ -4010,7 +3996,7 @@ void StateUpdater::stopCurrTBTreatment(bool isFinished, bool isCured) {
 		runStats->tbStats.numFinishTreatment[obsvStrain][treatNum]++;
 		if (isCured){
 			runStats->tbStats.numCuredAtTreatmentFinish[patient->tbState.currTrueTBResistanceStrain][treatNum]++;
-		}	
+		}
 	}
 	// Only those who stop due to LTFU are counted as "dropping out"
 	else if (patient->tbState.hasIncompleteTreatment){
@@ -4501,67 +4487,298 @@ void StateUpdater::setTBInitPolicyIntervalEligible(bool isEligible){
 	patient->tbState.isEligibleTBInitPolicyInterval = isEligible;
 } /* end setTBInitPolicyIntervalEligible */
 
+/**	\brief logCHRMPrevalenceGroup records which CHRM prevalence group patients draw for (for validation)
+ * 	\param prevGroup an int for the index of the prevalence group. Decompose it into a sum of powers of two to get the component CHRM indices (e.g., 5 = 2^0+2^2 = CHRM 0 and CHRM 2). 0 means no CHRMs
+*/
+void StateUpdater::logCHRMPrevalenceGroup(int prevGroup){
+	runStats->chrmsStats.numWithCHRMPrevalenceGroup[prevGroup]++;
+}
+
+/** \brief drawStageDuration determines how long the next CHRM stage will last at the end of the current stage
+ * 	\param chrmNum is an integer representing which CHRM we are drawing a stage for
+ *  \param currStage is an integer representing the current stage which is over
+ */
+int StateUpdater::drawStageDuration(int chrmNum, int currStage){
+	// draw for months of subsequent stage transitions
+	double stageDuration = -1;
+	double meanDuration = simContext->getCHRMsInputs()->durationCHRMSstage[currStage][chrmNum][0];
+	double stdDuration = simContext->getCHRMsInputs()->durationCHRMSstage[currStage][chrmNum][1];
+	if (simContext->getCHRMsInputs()->enableCHRMSDurationSqrtTransform){
+		while (stageDuration < 0){
+			stageDuration = CepacUtil::getRandomGaussian(meanDuration, stdDuration, 150040, patient);
+		}
+		stageDuration = stageDuration * stageDuration;
+	}
+	else{
+		while (stageDuration < 0){
+			stageDuration = CepacUtil::getRandomGaussian(meanDuration, stdDuration, 150050, patient);
+		}
+	}
+	int rounded = (int) stageDuration + .5;
+	//TODO CHRMs remove warning later?
+	if(rounded == 0){
+		printf("\nWARNING: stage duration of 0 for CHRM %s\n", SimContext::CHRM_STRS[chrmNum]);
+	}
+	return rounded;
+} /* end drawStageDuration*/
+
+/**	\brief setCHRMStage sets the stage of the specified CHRM and updates mortality risks for the new stage
+ * 	\param chrmNum is an integer representing which CHRM is being set
+ * 	\param isNewCHRM a bool for whether they just got this CHRM or ar progressing to a new stage
+ * 	\param monthOfStart an integer representing the month in which the CHRM stage started (usually the current month, unless this is at model entry in which case it would be negative)
+ */
+void StateUpdater::setCHRMStage(int chrmNum, bool isNewCHRM, int monthOfStart){
+	int currStage = isNewCHRM ? SimContext::NOT_APPL : patient->diseaseState.currCHRMStage[chrmNum];
+	int monthNextStage = monthOfStart;
+	
+	while(patient->generalState.monthNum >= monthNextStage && currStage < SimContext::CHRM_TIME_PER_NUM-1){
+		currStage += 1;
+		if(currStage < SimContext::CHRM_TIME_PER_NUM-1){
+			monthNextStage += drawStageDuration(chrmNum, currStage);
+		}
+	}
+
+	patient->diseaseState.currCHRMStage[chrmNum] = currStage;
+	
+	patient->diseaseState.monthNextCHRMStageStart[chrmNum] = monthNextStage;
+	//Update mortality coefficients for new stage
+	updateCHRMMortStage(chrmNum, isNewCHRM);
+} /* end setCHRMStage */
 
 
 /** \brief setTrueCHRMsState updates the patients state for occurrence of CHRMs diseases
  *
  * \param chrmNum is an integer representing which CHRM is being set
- * \param hasCHRM a boolean that is true if the patient has the CHRM chrmNum
  * \param isInitial a boolean that is true if this is the state being set at time 0
  * \param monthsStart an integer representing the number of months prior to the current month that the CHRM state started (this is only in effect if isInitial is true)
  **/
-void StateUpdater::setTrueCHRMsState(int chrmNum, bool hasCHRM, bool isInitial, int monthsStart) {
-    patient->diseaseState.hasTrueCHRMs[chrmNum] = hasCHRM;
-	if(hasCHRM){
-		runStats->chrmsStats.numPatientsWithCHRM[chrmNum]++;
-        // Update the longitudinal statistics for the occurrence of the CHRM
-        RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
-        if (currTime) {
-            if (!isInitial)
-                currTime->numIncidentCHRMs[chrmNum]++;
-        }
-		if(patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG){
-			runStats->chrmsStats.numPatientsWithCHRMHIVPos[chrmNum]++;
-		    SimContext::CD4_STRATA cd4Strata = patient->diseaseState.currTrueCD4Strata;
-			if (isInitial)
-				runStats->chrmsStats.numPrevalentCHRMCD4[chrmNum][cd4Strata]++;
-			else
-				runStats->chrmsStats.numIncidentCHRMCD4[chrmNum][cd4Strata]++;
-		}
-		else{
-			runStats->chrmsStats.numPatientsWithCHRMHIVNeg[chrmNum]++;
-			if (isInitial)
-				runStats->chrmsStats.numPrevalentCHRMHIVNeg[chrmNum]++;
-			else
-				runStats->chrmsStats.numIncidentCHRMHIVneg[chrmNum]++;
-		}
-		
-        // set month of stage 0 (incidence/prevalence)
-		if (isInitial)
-			patient->diseaseState.monthOfCHRMsStageStart[chrmNum][0] = patient->generalState.monthNum - monthsStart;
-		else
-			patient->diseaseState.monthOfCHRMsStageStart[chrmNum][0] = patient->generalState.monthNum;
-		// draw for months of subsequent stage transitions
-		for (int i = 0; i < SimContext::CHRM_TIME_PER_NUM-1; i++){
-            double stageDuration = -1;
-            double meanDuration = simContext->getCHRMsInputs()->durationCHRMSstage[i][chrmNum][0];
-            double stdDuration = simContext->getCHRMsInputs()->durationCHRMSstage[i][chrmNum][1];
-            if (simContext->getCHRMsInputs()->enableCHRMSDurationSqrtTransform){
-                while (stageDuration < 0){
-                    stageDuration = CepacUtil::getRandomGaussian(meanDuration, stdDuration, 150040, patient);
-                }
-                stageDuration = stageDuration * stageDuration;
-            }
-            else{
-                while (stageDuration < 0){
-                    stageDuration = CepacUtil::getRandomGaussian(meanDuration, stdDuration, 150050, patient);
-                }
-            }
-            int rounded = (int) stageDuration + .5;
-            patient->diseaseState.monthOfCHRMsStageStart[chrmNum][i+1] = patient->diseaseState.monthOfCHRMsStageStart[chrmNum][i] + rounded;
+void StateUpdater::setTrueCHRMsState(int chrmNum, bool isInitial, int monthsStart) {
+	patient->diseaseState.hasTrueCHRMs[chrmNum] = true;
+	patient->diseaseState.numTrueCHRMs += 1;
+	// set month of stage 0 (incidence/prevalence)
+	if (isInitial){
+		patient->diseaseState.monthCHRMFirstStarted[chrmNum] = patient->generalState.monthNum - monthsStart;
+	}
+	else{
+		patient->diseaseState.monthCHRMFirstStarted[chrmNum] = patient->generalState.monthNum;
+	}
+	// draw for month of next stage transition
+	setCHRMStage(chrmNum, true, patient->generalState.monthNum - monthsStart);
+	
+	// Update the overall and longitudinal statistics for the occurrence of the CHRM
+	runStats->chrmsStats.numPatientsWithCHRM[chrmNum]++;
+	if(isInitial){
+		runStats->chrmsStats.numInCHRMStageAtEntry[chrmNum][patient->diseaseState.currCHRMStage[chrmNum]]++;
+	}
+	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
+	if (currTime) {
+		if (!isInitial){
+			currTime->numIncidentCHRMs[chrmNum]++;
 		}
 	}
-}
+
+	if(patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG){
+		runStats->chrmsStats.numPatientsWithCHRMHIVPos[chrmNum]++;
+		SimContext::CD4_STRATA cd4Strata = patient->diseaseState.currTrueCD4Strata;
+		if (isInitial)
+			runStats->chrmsStats.numPrevalentCHRMCD4[chrmNum][cd4Strata]++;
+		else
+			runStats->chrmsStats.numIncidentCHRMCD4[chrmNum][cd4Strata]++;
+	}
+	else{
+		runStats->chrmsStats.numPatientsWithCHRMHIVNeg[chrmNum]++;
+		if (isInitial)
+			runStats->chrmsStats.numPrevalentCHRMHIVNeg[chrmNum]++;
+		else
+			runStats->chrmsStats.numIncidentCHRMHIVneg[chrmNum]++;
+	}
+} /* end setTrueCHRMsState */
+
+/** \brief setInitialCHRMHistory sets patients to have no CHRMs and no CHRM history groups at model entry */
+void StateUpdater::setInitialCHRMHistory(){
+	patient->diseaseState.numTrueCHRMs = 0;
+	patient->diseaseState.chrmDeathRateRatio = 1.0;
+	for(int i = 0; i < SimContext::CHRM_NUM; ++i){
+		patient->diseaseState.hasTrueCHRMs[i] = false;
+	}
+	for(int j = 0; j < SimContext::CHRM_HISTORY_NUM_GROUPS; ++j){
+		patient->diseaseState.hasCHRMMortHistOfInterest[j] = false;
+		for(int i = 0; i < SimContext::CHRM_NUM; ++i){
+			patient->diseaseState.hasCHRMIncidHistOfInterest[i][j] = false;
+		}
+	}
+} /* end setInitialCHRMHistory */
+
+/** \brief setCHRMHistoryGroups updates the CHRM history groups which are used to adjust incidence, mortality and costs for people with one or more CHRMs.
+ * History groups will be updated each time someone gets at least one new CHRM. 
+ * 	\param isInitial a bool for whether this is called at init (to suppress traces in that case)
+*/
+void StateUpdater::setCHRMHistoryGroups(bool isInitial){
+	// Set histories of interest for incidence first (only update for CHRMs they don't have yet)
+	for(int i = 0; i < SimContext::CHRM_NUM; ++i){
+		for(int j = 0; j < SimContext::CHRM_HISTORY_NUM_GROUPS; ++j){
+			if(!patient->diseaseState.hasTrueCHRMs[i] && !patient->diseaseState.hasCHRMIncidHistOfInterest[i][j]){
+				bool hasHist = false;
+				for(int k = 0; k < SimContext::CHRM_NUM; ++k){
+					int requiredCHRM = simContext->getCHRMsInputs()->incidenceHistoryGroups[i][j][k];
+					if(requiredCHRM != SimContext::NOT_APPL){
+						if(patient->diseaseState.hasTrueCHRMs[requiredCHRM]){
+							hasHist = true;
+						}
+						else{
+							hasHist = false;
+							break;
+						}
+					}
+					else{
+						break;
+					}
+				}
+				patient->diseaseState.hasCHRMIncidHistOfInterest[i][j] = hasHist;
+				if(hasHist){
+					patient->diseaseState.baselineRiskCHRM[i] += simContext->getCHRMsInputs()->incidenceHistBaseTerms[i][j][patient->diseaseState.chrmHIVState][patient->generalState.gender][0];
+					patient->diseaseState.baselineRiskAgeCoeffCHRM[i] += simContext->getCHRMsInputs()->incidenceHistBaseTerms[i][j][patient->diseaseState.chrmHIVState][patient->generalState.gender][1];
+					for(int l = 0; l < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++l){
+						patient->diseaseState.knotCoefficientsIncidCHRM[i][l] += simContext->getCHRMsInputs()->incidenceAlphaTerms[i][l][j][patient->diseaseState.chrmHIVState][patient->generalState.gender];
+					}
+					if (!isInitial && patient->generalState.tracingEnabled) {
+						tracer->printTrace(1, "     - Now has History of Interest %d for %s incidence\n", j+1, SimContext::CHRM_STRS[i]);
+					}
+				}
+			}
+		}
+	}
+	for(int j = 0; j < SimContext::CHRM_HISTORY_NUM_GROUPS; ++j){
+		if(!patient->diseaseState.hasCHRMMortHistOfInterest[j]){
+			bool hasHist = false;
+			for(int k = 0; k < SimContext::CHRM_NUM; ++k){
+				int requiredCHRM = simContext->getCHRMsInputs()->mortalityHistoryGroups[j][k];
+				if(requiredCHRM != SimContext::NOT_APPL){
+					if(patient->diseaseState.hasTrueCHRMs[requiredCHRM]){
+						hasHist = true;
+					}
+					else{
+						hasHist = false;
+						break;
+					}
+				}
+				else{
+					break;
+				}
+			}
+			patient->diseaseState.hasCHRMMortHistOfInterest[j] = hasHist;
+			if(hasHist){
+				int hivIndex = 1;
+				if(patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG){
+					hivIndex = 0;
+				}
+				patient->diseaseState.baselineCHRMMortRisk += simContext->getCHRMsInputs()->mortalityBaseHistMultiCHRMs[0][j][hivIndex][patient->generalState.gender];
+				patient->diseaseState.baselineCHRMMortRiskAgeCoeff += simContext->getCHRMsInputs()->mortalityBaseHistMultiCHRMs[1][j][hivIndex][patient->generalState.gender];
+				for(int l = 0; l < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++l){
+					patient->diseaseState.knotCoefficientsCHRMMort[l] += simContext->getCHRMsInputs()->mortalityAlphaMultiCHRMs[l][j][hivIndex][patient->generalState.gender];
+				}
+				if (!isInitial && patient->generalState.tracingEnabled) {
+					tracer->printTrace(1, "     - Now has History of Interest %d for Mortality\n", j+1);
+				}
+			}
+		}
+	}
+} /* end setCHRMHistoryGroups */
+
+/** \brief setCHRMHIVState sets the HIV state used for CHRM stratification and updates all elements of CHRM formulas. Called at model entry, upon HIV infection or upon changing suppression state
+ * \param hivState a SimContext::CHRM_HIV_STATE indicating the new HIV/suppression state
+
+*/
+void StateUpdater::setCHRMHIVState(SimContext::CHRM_HIV_STATE hivState){
+	patient->diseaseState.chrmHIVState = hivState;
+	//Initialise these to the no-hist terms first, then check for any history alphas that need to be added
+	for(int i = 0; i < SimContext::CHRM_NUM; ++i){
+		if(!patient->diseaseState.hasTrueCHRMs[i]){
+			patient->diseaseState.baselineRiskCHRM[i] = simContext->getCHRMsInputs()->incidenceNoHistBaseTerms[i][hivState][patient->generalState.gender][0];
+			patient->diseaseState.baselineRiskAgeCoeffCHRM[i] = simContext->getCHRMsInputs()->incidenceNoHistBaseTerms[i][hivState][patient->generalState.gender][1];
+			for(int j = 0; j < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++j){
+				patient->diseaseState.knotCoefficientsIncidCHRM[i][j] = simContext->getCHRMsInputs()->incidenceBetaTerms[i][j][hivState][patient->generalState.gender];
+			}
+			if(patient->diseaseState.numTrueCHRMs > 0){
+				for(int j = 0; j < SimContext::CHRM_HISTORY_NUM_GROUPS; ++j){
+					if(patient->diseaseState.hasCHRMIncidHistOfInterest[i][j]){
+						patient->diseaseState.baselineRiskCHRM[i] += simContext->getCHRMsInputs()->incidenceHistBaseTerms[i][j][patient->diseaseState.chrmHIVState][patient->generalState.gender][0];
+						patient->diseaseState.baselineRiskAgeCoeffCHRM[i] += simContext->getCHRMsInputs()->incidenceHistBaseTerms[i][j][patient->diseaseState.chrmHIVState][patient->generalState.gender][1];
+						for(int l = 0; l < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++l){
+							patient->diseaseState.knotCoefficientsIncidCHRM[i][l] += simContext->getCHRMsInputs()->incidenceAlphaTerms[i][l][j][patient->diseaseState.chrmHIVState][patient->generalState.gender];
+						}
+					}
+				}
+			}
+		}
+	}
+} /* end setCHRMHIVState */
+
+/** \brief setCHRMMortRisks updates all CHRM mortality formula terms upon model entry or HIV infection 
+ * 	\param atInit a bool indicating if this is being called at model entry (before people start rolling for CHRMs). If atInit is false, this is being called upon HIV infection
+ * 
+*/
+void StateUpdater::setCHRMMortRisks(bool atInit){
+	//Although a log rate of 0 doesn't translate to 0 risk, we start at 0 and then sum on top of it when actual risks arise 
+	patient->diseaseState.baselineCHRMMortRisk = 0.0;
+	patient->diseaseState.baselineCHRMMortRiskAgeCoeff = 0.0;
+	for(int i = 0; i < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++i){
+		patient->diseaseState.knotCoefficientsCHRMMort[i] = 0.0;
+	}
+	if(!atInit && (patient->diseaseState.numTrueCHRMs > 0)){
+		int hivIndex = 1;
+		for(int i = 0; i < SimContext::CHRM_NUM; ++i){
+			if(patient->diseaseState.hasTrueCHRMs[i]){
+				patient->diseaseState.baselineCHRMMortRisk += simContext->getCHRMsInputs()->mortalityBaseTerms[0][i][patient->diseaseState.currCHRMStage[i]][patient->generalState.gender][hivIndex];
+				patient->diseaseState.baselineCHRMMortRiskAgeCoeff += simContext->getCHRMsInputs()->mortalityBaseTerms[1][i][patient->diseaseState.currCHRMStage[i]][patient->generalState.gender][hivIndex];
+				for(int j = 0; j < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++j){
+					patient->diseaseState.knotCoefficientsCHRMMort[j] += simContext->getCHRMsInputs()->mortalityBetaTerms[j][i][patient->diseaseState.currCHRMStage[i]][patient->generalState.gender][hivIndex];
+				}
+			}
+		}
+		for(int i = 0; i < SimContext::CHRM_HISTORY_NUM_GROUPS; ++i){
+			if(patient->diseaseState.hasCHRMMortHistOfInterest[i]){
+				patient->diseaseState.baselineCHRMMortRisk += simContext->getCHRMsInputs()->mortalityBaseHistMultiCHRMs[0][i][hivIndex][patient->generalState.gender];
+				patient->diseaseState.baselineCHRMMortRiskAgeCoeff += simContext->getCHRMsInputs()->mortalityBaseHistMultiCHRMs[1][i][hivIndex][patient->generalState.gender];
+				for(int j = 0; j < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++j){
+					patient->diseaseState.knotCoefficientsCHRMMort[j] += simContext->getCHRMsInputs()->mortalityAlphaMultiCHRMs[j][i][hivIndex][patient->generalState.gender];
+				}
+			}
+		}
+		
+		if(patient->generalState.tracingEnabled){
+			tracer->printTrace(1, "\nResetting mort risks; base coeff %1.10lf age coeff %1.10lf first knot coeff %1.10lf\n", patient->diseaseState.baselineCHRMMortRisk, patient->diseaseState.baselineCHRMMortRiskAgeCoeff, patient->diseaseState.knotCoefficientsCHRMMort[0]);
+		}
+	}
+} /* end setCHRMMortRisks */
+
+/**	\brief updateCHRMMortStage updates CHRM mortality formula beta terms upon entering a new CHRM stage 
+ * 	\param chrmNum is an integer representing which CHRM is being set
+ * 	\param isNewCHRM is a bool for whether they just got this CHRM (prevalent or incident)
+*/
+void StateUpdater::updateCHRMMortStage(int chrmNum, bool isNewCHRM){
+	int chrmStage = patient->diseaseState.currCHRMStage[chrmNum];
+	int hivIndex = 1;
+	if(patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG){
+		hivIndex = 0;
+	}
+	patient->diseaseState.baselineCHRMMortRisk += simContext->getCHRMsInputs()->mortalityBaseTerms[0][chrmNum][chrmStage][patient->generalState.gender][hivIndex];
+	patient->diseaseState.baselineCHRMMortRiskAgeCoeff += simContext->getCHRMsInputs()->mortalityBaseTerms[1][chrmNum][chrmStage][patient->generalState.gender][hivIndex];
+	for(int i = 0; i < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++i){
+		patient->diseaseState.knotCoefficientsCHRMMort[i] += simContext->getCHRMsInputs()->mortalityBetaTerms[i][chrmNum][chrmStage][patient->generalState.gender][hivIndex];
+	}
+	if(!isNewCHRM){
+		patient->diseaseState.baselineCHRMMortRisk -= simContext->getCHRMsInputs()->mortalityBaseTerms[0][chrmNum][chrmStage-1][patient->generalState.gender][hivIndex];
+		patient->diseaseState.baselineCHRMMortRiskAgeCoeff -= simContext->getCHRMsInputs()->mortalityBaseTerms[1][chrmNum][chrmStage-1][patient->generalState.gender][hivIndex];
+		for(int i = 0; i < SimContext::SPLINE_REGRESSION_NUM_KNOTS; ++i){
+			patient->diseaseState.knotCoefficientsCHRMMort[i] -= simContext->getCHRMsInputs()->mortalityBetaTerms[i][chrmNum][chrmStage-1][patient->generalState.gender][hivIndex];
+		}
+
+		if (patient->getGeneralState()->tracingEnabled) {
+			tracer->printTrace(1, "\nUpdate mort for stage %d base coeff %1.10lf age coeff %1.10lf first knot coeff %1.10lf\n", chrmStage+1, patient->diseaseState.baselineCHRMMortRisk, patient->diseaseState.baselineCHRMMortRiskAgeCoeff, patient->diseaseState.knotCoefficientsCHRMMort[0]);
+		}
+	}	
+} /* end updateCHRMMortStage */
 
 /** \brief setInitialOIHistory updates the patient state for initial OI history
  *
@@ -4698,21 +4915,38 @@ void StateUpdater::setCurrObservedOI(bool isObserved) {
 	patient->diseaseState.hasCurrObservedOI = isObserved;
 } /* end setCurrObservedOI */	
 
-/** \brief clearMortalityRisks clears the list of possible death risks for the month */
+/** \brief clearMortalityRisks clears the list of possible death risks for the month
+ *
+ * The CHRM death rate ratio is reset here as well, since it is an input to this month's
+ * mortality risks; it resets to 1.0 rather than 0.0 because it is a rate multiplier and
+ * 1.0 is the value that contributes no excess risk
+ **/
 void StateUpdater::clearMortalityRisks() {
 	patient->diseaseState.mortalityRisks.clear();
+	patient->diseaseState.chrmDeathRateRatio = 1.0;
 } /* end clearMortalityRisks */
+
+/** \brief setCHRMDeathRateRatio sets the death rate ratio from the patient's current CHRMs
+ *
+ * \param rateRatio a double representing the rate of death from the patient's CHRMs relative
+ * to background mortality; MortalityUpdater converts this to probability of CHRM death
+ **/
+void StateUpdater::setCHRMDeathRateRatio(double rateRatio) {
+	patient->diseaseState.chrmDeathRateRatio = rateRatio;
+} /* end setCHRMDeathRateRatio */
 
 /** \brief addMortalityRisk adds a new risk of death for the month
  *
  * \param causeOfDeath a SimContext::DTH_CAUSES indicating the new risk of death
  * \param probDeath a double representing the probability of death due to the new cause
- * \param costDeath a double representing the cost accrued by this type of death
+ * \param QOLDeath a double defaulting to QOL_NULL_VALUE (-2) representing the QOL modifier to be applied. Using -2 means N/A (i.e., no modifier or find it elsewhere); it is not a valid input for any QoL method.
+ * \param costDeath a double defaulting to 0 representing the cost accrued by this type of death
  **/
-void StateUpdater::addMortalityRisk(SimContext::DTH_CAUSES causeOfDeath, double probDeath, double costDeath) {
+void StateUpdater::addMortalityRisk(SimContext::DTH_CAUSES causeOfDeath, double probDeath, double QOLDeath, double costDeath) {
 		SimContext::MortalityRisk deathRisk;
 		deathRisk.causeOfDeath = causeOfDeath;
 		deathRisk.probDeath = probDeath;
+		deathRisk.QOLDeath = QOLDeath;
 		deathRisk.costDeath = costDeath;
 		patient->diseaseState.mortalityRisks.push_back(deathRisk);
 } /* end addMortalityRisk */
@@ -4732,6 +4966,14 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 	runStats->deathStats.numDeathsCareType[patient->monitoringState.careState][patient->diseaseState.causeOfDeath]++;
     int ageBracketOutput = getAgeCategoryOutput(patient->generalState.ageMonths);
     runStats->deathStats.numDeathsTypeAge[patient->diseaseState.causeOfDeath][ageBracketOutput]++;
+	for(int i = 0; i < SimContext::CHRM_NUM; i++){
+		if(patient->diseaseState.hasTrueCHRMs[i]){
+			int stage = patient->diseaseState.currCHRMStage[i];
+			runStats->chrmsStats.numInCHRMStageAtDeath[i][stage]++;
+			runStats->chrmsStats.numDeathsTypeCHRMStage[causeOfDeath][i][stage]++;
+		}
+	}
+
 	//Update death statatics if on ART
 	if(patient->artState.isOnART){
 		int artLineNum = patient->artState.currRegimenNum;
@@ -4821,8 +5063,10 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 			SimContext::TB_STRAIN tbStrain = patient->tbState.currTrueTBResistanceStrain;
 			runStats->tbStats.numDeathsHIVPos[tbStrain]++;
 		}
-		else if ((causeOfDeath >= SimContext::DTH_CHRM_1) && (causeOfDeath < SimContext::DTH_CHRM_1 + SimContext::CHRM_NUM)) {
-			runStats->chrmsStats.numDeathsCHRMCD4[causeOfDeath - SimContext::DTH_CHRM_1][patient->diseaseState.currTrueCD4Strata]++;
+		else if ((causeOfDeath == SimContext::DTH_CHRM) || (causeOfDeath == SimContext::DTH_CHRM_FATAL_INCID)) {
+			/** Deaths from a fatal incident CHRM are counted alongside ongoing CHRM deaths here, since both
+				are deaths attributable to the CHRMs; the two remain separable in the by-cause outputs */
+			runStats->chrmsStats.numDeathsCHRMCD4[patient->diseaseState.currTrueCD4Strata]++;
 		}
 	} //end if patient is HIV positive
 
@@ -4850,22 +5094,28 @@ void StateUpdater::setCauseOfDeath(SimContext::DTH_CAUSES causeOfDeath) {
 		currTime->numDeathsCare[patient->monitoringState.careState]++;
 		currTime->numDeathsAgeBracketCare[patient->monitoringState.careState][ageBracketOutput]++;
 
+		SimContext::GENDER_TYPE gender = patient->generalState.gender;
+		bool combinedCHRMsIndex[7];
+		for (int i = 0; i < 7; i++){
+			combinedCHRMsIndex[i] = patient->diseaseState.hasTrueCHRMs[i];
+		}
+		currTime->numDeathsWithCHRMCombination[combinedCHRMsIndex[0]][combinedCHRMsIndex[1]][combinedCHRMsIndex[2]]
+		[combinedCHRMsIndex[3]][combinedCHRMsIndex[4]]
+		[combinedCHRMsIndex[5]][combinedCHRMsIndex[6]][gender]++;
+		currTime->numDeathsWithCHRMCombinationAge[combinedCHRMsIndex[0]][combinedCHRMsIndex[1]][combinedCHRMsIndex[2]]
+		[combinedCHRMsIndex[3]][combinedCHRMsIndex[4]]
+		[combinedCHRMsIndex[5]][combinedCHRMsIndex[6]][gender][getAgeCategoryCombinedCHRMs(patient->generalState.ageMonths)]++;
+		
 		// CHRMs death stats
 		bool hasCHRM=false;
-		RunStats::OrphanStats *currOrphanTime;
-		if (simContext->getCHRMsInputs()->enableOrphans)
-			currOrphanTime = getOrphanStatsForUpdate();
 		for(int i=0;i<SimContext::CHRM_NUM;i++){
 			if(patient->diseaseState.hasTrueCHRMs[i]){
+				int stage = patient->diseaseState.currCHRMStage[i];
+				currTime->numDeathsWithCHRMsTypeCHRMStage[patient->diseaseState.causeOfDeath][i][stage]++;
 				currTime->numDeathsWithCHRMsTypeCHRM[patient->diseaseState.causeOfDeath][i]++;
+				currTime->numDeathsWithCHRMsCHRMStage[i][stage]++;
 				currTime->numDeathsWithCHRMsCHRM[i]++;
 				hasCHRM=true;
-				if (simContext->getCHRMsInputs()->enableOrphans){
-					int ageOrphanYears = (patient->generalState.monthNum - patient->diseaseState.monthOfCHRMsStageStart[i][0])/12;
-					currOrphanTime->numOrphans++;
-					if (ageOrphanYears >=0 && ageOrphanYears < SimContext::CHRM_ORPHANS_OUTPUT_AGE_CAT_NUM)
-						currOrphanTime->numOrphansAge[ageOrphanYears]++;
-				}
 			}
 		}
 		if (!hasCHRM){
@@ -5517,14 +5767,15 @@ void StateUpdater::incrementNumLabStagingTests() {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsPrEP(double cost, double percent) {
-	runStats->overallCosts.costsPrEP += cost * patient->generalState.discountFactor;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	runStats->overallCosts.costsPrEP += discountedCost;
 	runStats->overallCosts.costsDrugs += cost;
-	runStats->overallCosts.costsDrugsDiscounted += cost * patient->generalState.discountFactor;
-	patient->monitoringState.costsPrEP += cost * patient->generalState.discountFactor;
+	runStats->overallCosts.costsDrugsDiscounted += discountedCost;
+	patient->monitoringState.costsPrEP += discountedCost;
 
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsPrEP += cost * patient->generalState.discountFactor;
+		currTime->costsPrEP += discountedCost;
 	}
 	incrementCostsCommon(cost, percent);
 } /* end incrementCostsPrEP */
@@ -5538,7 +5789,7 @@ void StateUpdater::finalizePrEPCostsByState(){
 	}
 	else if(patient->monitoringState.isPrEPDropout){
 		runStats->overallCosts.costsPrEPHIVPos[SimContext::HIV_POS_PREP_DROPOUT] += patient->monitoringState.costsPrEP;
-	}
+	}	
 	else if(patient->monitoringState.prepStoppedMaxAge){
 		runStats->overallCosts.costsPrEPHIVPos[SimContext::HIV_POS_PREP_AGESTOP] += patient->monitoringState.costsPrEP;
 	}	
@@ -5556,8 +5807,8 @@ void StateUpdater::finalizePrEPCostsByState(){
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsHIVTest(double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	double undiscountedCost = cost;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	const double undiscountedCost = cost;
 
 	runStats->overallCosts.costsHIVScreeningTests += discountedCost;
 	patient->monitoringState.costsHIVTesting += discountedCost;
@@ -5582,7 +5833,7 @@ void StateUpdater::incrementCostsHIVTest(double cost) {
 
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsHIVTests += cost * patient->generalState.discountFactor;
+		currTime->costsHIVTests += discountedCost;
 	}
 	incrementCostsCommon(cost, 1.0);
 
@@ -5598,8 +5849,8 @@ void StateUpdater::incrementCostsHIVTest(double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsHIVMisc(double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	double undiscountedCost = cost;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	const double undiscountedCost = cost;
 
 	runStats->overallCosts.costsHIVScreeningMisc += discountedCost;
 
@@ -5623,7 +5874,7 @@ void StateUpdater::incrementCostsHIVMisc(double cost) {
 
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsHIVMisc += cost * patient->generalState.discountFactor;
+		currTime->costsHIVMisc += discountedCost;
 	}
 	incrementCostsCommon(cost, 1.0);
 } /* end incrementCostsHIVMisc */
@@ -5637,8 +5888,8 @@ void StateUpdater::incrementCostsHIVMisc(double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsLabStagingTest(double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	double undiscountedCost = cost;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	const double undiscountedCost = cost;
 
 	runStats->overallCosts.costsLabStagingTests += discountedCost;
 
@@ -5662,7 +5913,7 @@ void StateUpdater::incrementCostsLabStagingTest(double cost) {
 
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsLabStagingTests += cost * patient->generalState.discountFactor;
+		currTime->costsLabStagingTests += discountedCost;
 	}
 	incrementCostsCommon(cost, 1.0);
 } /* end incrementCostsLabStagingTest */
@@ -5676,10 +5927,11 @@ void StateUpdater::incrementCostsLabStagingTest(double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsEIDTest(double cost) {
-	runStats->overallCosts.costsEIDTests += cost * patient->generalState.discountFactor;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	runStats->overallCosts.costsEIDTests += discountedCost;
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsEIDTests += cost * patient->generalState.discountFactor;
+		currTime->costsEIDTests += discountedCost;
 	}
 	incrementCostsCommon(cost, 1.0);
 } /* end incrementCostsEIDTest */
@@ -5693,13 +5945,14 @@ void StateUpdater::incrementCostsEIDTest(double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsInfantHIVProphDirect(double cost) {
-	runStats->overallCosts.costsInfantHIVProph += cost * patient->generalState.discountFactor;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	runStats->overallCosts.costsInfantHIVProph += discountedCost;
 	runStats->overallCosts.costsDrugs += cost;
-	runStats->overallCosts.costsDrugsDiscounted += cost * patient->generalState.discountFactor;
+	runStats->overallCosts.costsDrugsDiscounted += discountedCost;
 
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsInfantHIVProphDirect += cost * patient->generalState.discountFactor;
+		currTime->costsInfantHIVProphDirect += discountedCost;
 	}
 	incrementCostsCommon(cost, 1.0);
 } /* end incrementCostsInfantHIVProphDirect */
@@ -5713,10 +5966,11 @@ void StateUpdater::incrementCostsInfantHIVProphDirect(double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsInfantHIVProphTox(double cost) {
-	runStats->overallCosts.costsInfantHIVProph += cost * patient->generalState.discountFactor;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	runStats->overallCosts.costsInfantHIVProph += discountedCost;
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsInfantHIVProphTox += cost * patient->generalState.discountFactor;
+		currTime->costsInfantHIVProphTox += discountedCost;
 	}
 	incrementCostsToxicity(cost);
 } /* end incrementCostsInfantHIVProphTox */
@@ -5730,8 +5984,8 @@ void StateUpdater::incrementCostsInfantHIVProphTox(double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsLabStagingMisc(double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	double undiscountedCost = cost;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	const double undiscountedCost = cost;
 
 	runStats->overallCosts.costsLabStagingMisc += discountedCost;
 
@@ -5755,7 +6009,7 @@ void StateUpdater::incrementCostsLabStagingMisc(double cost) {
 
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsLabStagingMisc += cost * patient->generalState.discountFactor;
+		currTime->costsLabStagingMisc += discountedCost;
 	}
 	incrementCostsCommon(cost, 1.0);
 } /* end incrementCostsLabStagingMisc*/
@@ -5769,10 +6023,11 @@ void StateUpdater::incrementCostsLabStagingMisc(double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsEIDMisc(double cost) {
-	runStats->overallCosts.costsEIDMisc += cost * patient->generalState.discountFactor;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	runStats->overallCosts.costsEIDMisc += discountedCost;
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsEIDMisc += cost * patient->generalState.discountFactor;
+		currTime->costsEIDMisc += discountedCost;
 	}
 	incrementCostsCommon(cost, 1.0);
 } /* end incrementCostsEIDMisc */
@@ -5787,19 +6042,17 @@ void StateUpdater::incrementCostsEIDMisc(double cost) {
  * \see StateUpdater::incrementCostsCommon(const double*, double)
  **/
 void StateUpdater::incrementCostsCD4Test(const double *costArray) {
-	double discountedCostTotal = 0.0;
 	double undiscountedCostTotal = 0.0;
+	const RunStats::DiscountFactor* discFactors = runStats->getDiscountFactor(patient->generalState.monthNum);
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
-		discountedCostTotal += costArray[i];
 		undiscountedCostTotal += costArray[i];
 	}
-	discountedCostTotal *= patient->generalState.discountFactor;
+	const double discountedCostTotal = undiscountedCostTotal * discFactors->discountFactor;
 	runStats->overallCosts.costsCD4Testing += discountedCostTotal;
 	patient->monitoringState.costsCD4Testing += discountedCostTotal;
 
 	for (int i = 0; i < SimContext::NUM_DISCOUNT_RATES; i++){
-		double discountedCostMultDisc = undiscountedCostTotal * patient->generalState.multDiscFactorCost[i];
-		runStats->overallCosts.costsCD4TestingMultDisc[i] += discountedCostMultDisc;
+		runStats->overallCosts.costsCD4TestingMultDisc[i] += undiscountedCostTotal * discFactors->multDiscFactorCost[i];
 	}
 
 	//Update coststats variables
@@ -5811,7 +6064,7 @@ void StateUpdater::incrementCostsCD4Test(const double *costArray) {
 
 			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsCD4TestingCategory[j] += costArray[j];
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsCD4TestingCategory[j] += costArray[j]*patient->generalState.discountFactor;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsCD4TestingCategory[j] += costArray[j]*discFactors->discountFactor;
 			}
 
 			if (patient->monitoringState.hasObservedCD4){
@@ -5819,7 +6072,7 @@ void StateUpdater::incrementCostsCD4Test(const double *costArray) {
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsCD4Testing += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsCD4TestingCategory[j] += costArray[j];
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsCD4TestingCategory[j] += costArray[j]*patient->generalState.discountFactor;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsCD4TestingCategory[j] += costArray[j]*discFactors->discountFactor;
 				}
 			}
 			else{
@@ -5827,7 +6080,7 @@ void StateUpdater::incrementCostsCD4Test(const double *costArray) {
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsCD4Testing += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsCD4TestingCategory[j] += costArray[j];
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsCD4TestingCategory[j] += costArray[j]*patient->generalState.discountFactor;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsCD4TestingCategory[j] += costArray[j]* discFactors->discountFactor;
 				}
 			}
 		}
@@ -5849,19 +6102,17 @@ void StateUpdater::incrementCostsCD4Test(const double *costArray) {
  * \see StateUpdater::incrementCostsCommon(const double*, double)
  **/
 void StateUpdater::incrementCostsHVLTest(const double *costArray) {
-	double discountedCostTotal = 0.0;
 	double undiscountedCostTotal = 0.0;
+	const RunStats::DiscountFactor* discFactors = runStats->getDiscountFactor(patient->generalState.monthNum);
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
-		discountedCostTotal += costArray[i];
 		undiscountedCostTotal += costArray[i];
 	}
-	discountedCostTotal *= patient->generalState.discountFactor;
+	const double discountedCostTotal = undiscountedCostTotal * discFactors->discountFactor;
 	runStats->overallCosts.costsHVLTesting += discountedCostTotal;
 	patient->monitoringState.costsHVLTesting += discountedCostTotal;
 
 	for (int i = 0; i < SimContext::NUM_DISCOUNT_RATES; i++){
-		double discountedCostMultDisc = undiscountedCostTotal * patient->generalState.multDiscFactorCost[i];
-		runStats->overallCosts.costsHVLTestingMultDisc[i] += discountedCostMultDisc;
+		runStats->overallCosts.costsHVLTestingMultDisc[i] += undiscountedCostTotal * discFactors->multDiscFactorCost[i];
 	}
 
 	//Update coststats variables
@@ -5873,7 +6124,7 @@ void StateUpdater::incrementCostsHVLTest(const double *costArray) {
 
 			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsHVLTestingCategory[j] += costArray[j];
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsHVLTestingCategory[j] += costArray[j]*patient->generalState.discountFactor;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsHVLTestingCategory[j] += costArray[j]*discFactors->discountFactor;
 			}
 
 			if (patient->monitoringState.hasObservedCD4){
@@ -5881,7 +6132,7 @@ void StateUpdater::incrementCostsHVLTest(const double *costArray) {
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsHVLTesting += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsHVLTestingCategory[j] += costArray[j];
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsHVLTestingCategory[j] += costArray[j]*patient->generalState.discountFactor;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsHVLTestingCategory[j] += costArray[j]*discFactors->discountFactor;
 				}
 			}
 			else{
@@ -5889,7 +6140,7 @@ void StateUpdater::incrementCostsHVLTest(const double *costArray) {
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsHVLTesting += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsHVLTestingCategory[j] += costArray[j];
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsHVLTestingCategory[j] += costArray[j]*patient->generalState.discountFactor;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsHVLTestingCategory[j] += costArray[j]*discFactors->discountFactor;
 				}
 			}
 		}
@@ -5911,13 +6162,12 @@ void StateUpdater::incrementCostsHVLTest(const double *costArray) {
  * \see StateUpdater::incrementCostsCommon(const double*, double)
  */
 void StateUpdater::incrementCostsClinicVisit(const double *costArray) {
-	double discountedCostTotal = 0.0;
 	double undiscountedCostTotal = 0.0;
+	const RunStats::DiscountFactor* discFactors = runStats->getDiscountFactor(patient->generalState.monthNum);
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
-		discountedCostTotal += costArray[i];
 		undiscountedCostTotal += costArray[i];
 	}
-	discountedCostTotal *= patient->generalState.discountFactor;
+	const double discountedCostTotal = undiscountedCostTotal * discFactors->discountFactor;
 	runStats->overallCosts.costsClinicVisits += discountedCostTotal;
 
 	//Update coststats variables
@@ -5929,7 +6179,7 @@ void StateUpdater::incrementCostsClinicVisit(const double *costArray) {
 
 			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsClinicVisitCategory[j] += costArray[j];
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsClinicVisitCategory[j] += costArray[j]*patient->generalState.discountFactor;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsClinicVisitCategory[j] += costArray[j]*discFactors->discountFactor;
 			}
 
 			if (patient->monitoringState.hasObservedCD4){
@@ -5937,7 +6187,7 @@ void StateUpdater::incrementCostsClinicVisit(const double *costArray) {
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsClinicVisit += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsClinicVisitCategory[j] += costArray[j];
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsClinicVisitCategory[j] += costArray[j]*patient->generalState.discountFactor;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsClinicVisitCategory[j] += costArray[j]*discFactors->discountFactor;
 				}
 			}
 			else{
@@ -5945,7 +6195,7 @@ void StateUpdater::incrementCostsClinicVisit(const double *costArray) {
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsClinicVisit += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsClinicVisitCategory[j] += costArray[j];
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsClinicVisitCategory[j] += costArray[j]*patient->generalState.discountFactor;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsClinicVisitCategory[j] += costArray[j]*discFactors->discountFactor;
 				}
 			}
 		}
@@ -5969,7 +6219,7 @@ void StateUpdater::incrementCostsClinicVisit(const double *costArray) {
  * \see StateUpdater::incrementCostsCommon(const double*, double)
  */
 void StateUpdater::incrementCostsEIDVisit(double cost){
-	double discountedCost = cost * patient->generalState.discountFactor;
+	double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 
 	runStats->overallCosts.costsEIDVisits += discountedCost;
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
@@ -5990,16 +6240,16 @@ void StateUpdater::incrementCostsEIDVisit(double cost){
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsART(int artLineNum, double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	double undiscountedCost = cost;
+	const RunStats::DiscountFactor * discFactors = runStats->getDiscountFactor(patient->generalState.monthNum);
+	const double discountedCost = cost * discFactors->discountFactor;
+	const double undiscountedCost = cost;
 	runStats->overallCosts.costsDrugs += undiscountedCost;
 	runStats->overallCosts.costsDrugsDiscounted += discountedCost;
 	runStats->overallCosts.directCostsART += discountedCost;
 	runStats->overallCosts.directCostsARTLine[artLineNum] += discountedCost;
 	patient->artState.costsART += discountedCost;
 	for (int i = 0; i < SimContext::NUM_DISCOUNT_RATES; i++){
-		double discountedCostMultDisc = cost * patient->generalState.multDiscFactorCost[i];
-		runStats->overallCosts.directCostsARTLineMultDisc[artLineNum][i] += discountedCostMultDisc;
+		runStats->overallCosts.directCostsARTLineMultDisc[artLineNum][i] += cost * discFactors->multDiscFactorCost[i];
 	}
 
 	//Update coststats variables
@@ -6038,12 +6288,10 @@ void StateUpdater::incrementCostsART(int artLineNum, double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsARTInit(int artLineNum, double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	runStats->overallCosts.costsARTInitLine[artLineNum] += discountedCost;
+	runStats->overallCosts.costsARTInitLine[artLineNum] += cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 
 	for (int i = 0; i < SimContext::NUM_DISCOUNT_RATES; i++){
-		double discountedCostMultDisc = cost * patient->generalState.multDiscFactorCost[i];
-		runStats->overallCosts.costsARTInitLineMultDisc[artLineNum][i] += discountedCostMultDisc;
+		runStats->overallCosts.costsARTInitLineMultDisc[artLineNum][i] += cost * runStats->getDiscountFactor(patient->generalState.monthNum)->multDiscFactorCost[i];
 	}
 	incrementCostsART(artLineNum, cost);
 } /* end incrementCostsARTInit */
@@ -6059,11 +6307,9 @@ void StateUpdater::incrementCostsARTInit(int artLineNum, double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsARTMonthly(int artLineNum, double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	runStats->overallCosts.costsARTMonthlyLine[artLineNum] += discountedCost;
+	runStats->overallCosts.costsARTMonthlyLine[artLineNum] += cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	for (int i = 0; i < SimContext::NUM_DISCOUNT_RATES; i++){
-		double discountedCostMultDisc = cost * patient->generalState.multDiscFactorCost[i];
-		runStats->overallCosts.costsARTMonthlyLineMultDisc[artLineNum][i] += discountedCostMultDisc;
+		runStats->overallCosts.costsARTMonthlyLineMultDisc[artLineNum][i] += cost * runStats->getDiscountFactor(patient->generalState.monthNum)->multDiscFactorCost[i];
 	}
 	incrementCostsART(artLineNum, cost);
 } /* end incrementCostsARTMonthly */
@@ -6077,10 +6323,9 @@ void StateUpdater::incrementCostsARTMonthly(int artLineNum, double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsInterventionInit(double cost){
-	double undiscountedCost = cost;
-	double discountedCost = cost * patient->generalState.discountFactor;
+	const double undiscountedCost = cost;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	runStats->overallCosts.costsInterventionStartup += discountedCost;
-
 
 	//Update coststats variables
 	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
@@ -6116,8 +6361,8 @@ void StateUpdater::incrementCostsInterventionInit(double cost){
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsInterventionMonthly(double cost){
-	double undiscountedCost = cost;
-	double discountedCost = cost * patient->generalState.discountFactor;
+	const double undiscountedCost = cost;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	runStats->overallCosts.costsInterventionMonthly += discountedCost;
 
 
@@ -6157,8 +6402,8 @@ void StateUpdater::incrementCostsInterventionMonthly(double cost){
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsProph(SimContext::OI_TYPE oiType, int prophNum, double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	double undiscountedCost = cost;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	const double undiscountedCost = cost;
 	runStats->overallCosts.costsDrugs += undiscountedCost;
 	runStats->overallCosts.costsDrugsDiscounted += discountedCost;
 	runStats->overallCosts.directCostsProphOIsProph[oiType][prophNum] += discountedCost;
@@ -6197,8 +6442,8 @@ void StateUpdater::incrementCostsProph(SimContext::OI_TYPE oiType, int prophNum,
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsTBProph(int prophNum, double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	double undiscountedCost = cost;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	const double undiscountedCost = cost;
 	runStats->overallCosts.costsDrugs += undiscountedCost;
 	runStats->overallCosts.costsDrugsDiscounted += discountedCost;
 
@@ -6233,8 +6478,8 @@ void StateUpdater::incrementCostsTBProph(int prophNum, double cost) {
  *
  * \see StateUpdater::incrementCostsCommon(const double, double) */
 void StateUpdater::incrementCostsTBTreatment(double treatCost, int treatmentNum) {
-	double discountedCost = treatCost * patient->generalState.discountFactor;
-	double undiscountedCost = treatCost;
+	const double discountedCost = treatCost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	const double undiscountedCost = treatCost;
 
 	//Update coststats variables
 	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
@@ -6276,14 +6521,15 @@ void StateUpdater::incrementCostsTBTreatment(double treatCost, int treatmentNum)
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsTBTest(double testCost, double dstCost, int testNum){
-    double totalCost = testCost + dstCost;
-	runStats->overallCosts.costsTBTests += totalCost * patient->generalState.discountFactor;
+    const double totalCost = testCost + dstCost;
+	const double discFactor = runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	runStats->overallCosts.costsTBTests += totalCost * discFactor;
     incrementCostsCommon(totalCost, 1.0);
     incrementCostsTBCommon(totalCost, 1.0);
 
 	if (testNum > -1 && testNum < SimContext::TB_NUM_TESTS){
-        runStats->overallCosts.costsTBTestsInit[testNum] += testCost * patient->generalState.discountFactor;
-        runStats->overallCosts.costsTBTestsDST[testNum] += dstCost * patient->generalState.discountFactor;
+        runStats->overallCosts.costsTBTestsInit[testNum] += testCost * discFactor;
+        runStats->overallCosts.costsTBTestsDST[testNum] += dstCost * discFactor;
 	}
 }
 
@@ -6298,8 +6544,8 @@ void StateUpdater::incrementCostsTBTest(double testCost, double dstCost, int tes
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsToxicity(double cost) {
-	double discountedCost = cost * patient->generalState.discountFactor;
-	double undiscountedCost = cost;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	const double undiscountedCost = cost;
 
 	runStats->overallCosts.costsToxicity += undiscountedCost;
 	runStats->overallCosts.costsToxicityDiscounted += discountedCost;
@@ -6338,7 +6584,7 @@ void StateUpdater::incrementCostsToxicity(double cost) {
 	incrementCostsToxicity(cost);
 	incrementCostsTBCommon(cost, 1.0);
 	if (treatmentNum != SimContext::NOT_APPL)
-        runStats->overallCosts.costsTBTreatmentToxByLine[treatmentNum] += patient->generalState.discountFactor * cost;
+        runStats->overallCosts.costsTBTreatmentToxByLine[treatmentNum] += runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor * cost;
 } /* end incrementCostsTBToxicity */
 
 /** \brief incrementCostsCHRMs adds a CHRMs cost to the patients total
@@ -6350,10 +6596,12 @@ void StateUpdater::incrementCostsToxicity(double cost) {
  * \see StateUpdater::incrementCostsCommon(double, double)
  **/
 void StateUpdater::incrementCostsCHRMs(SimContext::CHRM_TYPE CHRMType,double cost) {
-	runStats->overallCosts.costsCHRMs[CHRMType] += cost*patient->generalState.discountFactor;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	runStats->overallCosts.costsCHRMs[CHRMType] += discountedCost;
 	RunStats::TimeSummary *currTime = getTimeSummaryForUpdate();
 	if (currTime) {
-		currTime->costsCHRMs[CHRMType]+= cost*patient->generalState.discountFactor;
+		currTime->costsCHRMs[CHRMType]+= discountedCost;
+		currTime->costsCHRMsByStage[CHRMType][patient->diseaseState.currCHRMStage[CHRMType]] += discountedCost;
 	}
 	incrementCostsCommon(cost, 1.0);
 } /* end incrementCostsCHRMs */
@@ -6368,14 +6616,14 @@ void StateUpdater::incrementCostsCHRMs(SimContext::CHRM_TYPE CHRMType,double cos
  *	\see StateUpdater::incrementCostsCommon(const double*, double)
  */
 void StateUpdater::incrementCostsRoutineCare(const double *costArray, double percent, double multiplier) {
-	double discountedCostTotal = 0.0;
 	double undiscountedCostTotal = 0.0;
+	const double discFactor = runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
-		discountedCostTotal += costArray[i];
 		undiscountedCostTotal += costArray[i];
 	}
 	undiscountedCostTotal *= percent * multiplier;
-	discountedCostTotal *= patient->generalState.discountFactor * percent * multiplier;
+	const double discountedCostTotal = undiscountedCostTotal * discFactor;
 
 	//Update coststats variables
 	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
@@ -6386,7 +6634,7 @@ void StateUpdater::incrementCostsRoutineCare(const double *costArray, double per
 
 			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsRoutineCareCategory[j] += costArray[j] * percent * multiplier;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsRoutineCareCategory[j] += costArray[j]*patient->generalState.discountFactor * percent * multiplier;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsRoutineCareCategory[j] += costArray[j]* discFactor * percent * multiplier;
 			}
 
 			if (patient->monitoringState.hasObservedCD4){
@@ -6394,7 +6642,7 @@ void StateUpdater::incrementCostsRoutineCare(const double *costArray, double per
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsRoutineCare += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsRoutineCareCategory[j] += costArray[j] * percent * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsRoutineCareCategory[j] += costArray[j]*patient->generalState.discountFactor * percent * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsRoutineCareCategory[j] += costArray[j]* discFactor * percent * multiplier;
 				}
 			}
 			else{
@@ -6402,7 +6650,7 @@ void StateUpdater::incrementCostsRoutineCare(const double *costArray, double per
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsRoutineCare += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsRoutineCareCategory[j] += costArray[j ]* percent * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsRoutineCareCategory[j] += costArray[j]*patient->generalState.discountFactor * percent * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsRoutineCareCategory[j] += costArray[j]* discFactor * percent * multiplier;
 				}
 			}
 		}
@@ -6420,14 +6668,13 @@ void StateUpdater::incrementCostsRoutineCare(const double *costArray, double per
  *	\see StateUpdater::incrementCostsCommon(const double*, double)
  */
 void StateUpdater::incrementCostsGeneralMedicine(const double *costArray, double percent, double multiplier) {
-	double discountedCostTotal = 0.0;
 	double undiscountedCostTotal = 0.0;
+	const double discFactor = runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
-		discountedCostTotal += costArray[i];
 		undiscountedCostTotal += costArray[i];
 	}
 	undiscountedCostTotal *= percent * multiplier;
-	discountedCostTotal *= patient->generalState.discountFactor * percent * multiplier;
+	const double discountedCostTotal = undiscountedCostTotal * discFactor;
 
 	//Update coststats variables
 	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
@@ -6438,7 +6685,7 @@ void StateUpdater::incrementCostsGeneralMedicine(const double *costArray, double
 
 			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsGeneralMedicineCategory[j] += costArray[j] * percent * multiplier;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsGeneralMedicineCategory[j] += costArray[j]*patient->generalState.discountFactor * percent * multiplier;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsGeneralMedicineCategory[j] += costArray[j]*discFactor * percent * multiplier;
 			}
 
 			if (patient->monitoringState.hasObservedCD4){
@@ -6446,7 +6693,7 @@ void StateUpdater::incrementCostsGeneralMedicine(const double *costArray, double
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsGeneralMedicine += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsGeneralMedicineCategory[j] += costArray[j] * percent * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsGeneralMedicineCategory[j] += costArray[j]*patient->generalState.discountFactor * percent * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsGeneralMedicineCategory[j] += costArray[j]*discFactor * percent * multiplier;
 				}
 			}
 			else{
@@ -6454,7 +6701,7 @@ void StateUpdater::incrementCostsGeneralMedicine(const double *costArray, double
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsGeneralMedicine += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsGeneralMedicineCategory[j] += costArray[j ]* percent * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsGeneralMedicineCategory[j] += costArray[j]*patient->generalState.discountFactor * percent * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsGeneralMedicineCategory[j] += costArray[j]*discFactor * percent * multiplier;
 				}
 			}
 		}
@@ -6471,14 +6718,13 @@ void StateUpdater::incrementCostsGeneralMedicine(const double *costArray, double
  *	\see StateUpdater::incrementCostsCommon(const double*, double)
  */
 void StateUpdater::incrementCostsAcuteOITreatment(const double *costArray, double multiplier) {
-	double discountedCostTotal = 0.0;
 	double undiscountedCostTotal = 0.0;
+	const double discFactor = runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
-		discountedCostTotal += costArray[i];
 		undiscountedCostTotal += costArray[i];
 	}
 	undiscountedCostTotal *= multiplier;
-	discountedCostTotal *= patient->generalState.discountFactor * multiplier;
+	const double discountedCostTotal = undiscountedCostTotal * discFactor;
 
 	//Update coststats variables
 	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
@@ -6489,7 +6735,7 @@ void StateUpdater::incrementCostsAcuteOITreatment(const double *costArray, doubl
 
 			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsOITreatmentCategory[j] += costArray[j] * multiplier;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsOITreatmentCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsOITreatmentCategory[j] += costArray[j]*discFactor * multiplier;
 			}
 
 			if (patient->monitoringState.hasObservedCD4){
@@ -6497,7 +6743,7 @@ void StateUpdater::incrementCostsAcuteOITreatment(const double *costArray, doubl
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOITreatment += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOITreatmentCategory[j] += costArray[j] * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOITreatmentCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOITreatmentCategory[j] += costArray[j]*discFactor * multiplier;
 				}
 			}
 			else{
@@ -6505,7 +6751,7 @@ void StateUpdater::incrementCostsAcuteOITreatment(const double *costArray, doubl
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsOITreatment += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsOITreatmentCategory[j] += costArray[j] * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsOITreatmentCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsOITreatmentCategory[j] += costArray[j]*discFactor * multiplier;
 				}
 			}
 		}
@@ -6522,14 +6768,13 @@ void StateUpdater::incrementCostsAcuteOITreatment(const double *costArray, doubl
  *	\see StateUpdater::incrementCostsCommon(const double*, double)
  */
 void StateUpdater::incrementCostsAcuteOIUntreated(const double *costArray, double multiplier) {
-	double discountedCostTotal = 0.0;
 	double undiscountedCostTotal = 0.0;
+	const double discFactor = runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
-		discountedCostTotal += costArray[i];
 		undiscountedCostTotal += costArray[i];
 	}
 	undiscountedCostTotal *= multiplier;
-	discountedCostTotal *= patient->generalState.discountFactor * multiplier;
+	const double discountedCostTotal = undiscountedCostTotal * discFactor;
 
 	//Update coststats variables
 	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
@@ -6540,7 +6785,7 @@ void StateUpdater::incrementCostsAcuteOIUntreated(const double *costArray, doubl
 
 			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsOIUntreatedCategory[j] += costArray[j] * multiplier;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsOIUntreatedCategory[j] += costArray[j]*discFactor * multiplier;
 			}
 
 			if (patient->monitoringState.hasObservedCD4){
@@ -6548,7 +6793,7 @@ void StateUpdater::incrementCostsAcuteOIUntreated(const double *costArray, doubl
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOIUntreated += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOIUntreatedCategory[j] += costArray[j] * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsOIUntreatedCategory[j] += costArray[j]*discFactor * multiplier;
 				}
 			}
 			else{
@@ -6556,7 +6801,7 @@ void StateUpdater::incrementCostsAcuteOIUntreated(const double *costArray, doubl
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsOIUntreated += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsOIUntreatedCategory[j] += costArray[j] * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsOIUntreatedCategory[j] += costArray[j]*patient->generalState.discountFactor * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsOIUntreatedCategory[j] += costArray[j]*discFactor * multiplier;
 				}
 			}
 		}
@@ -6564,24 +6809,25 @@ void StateUpdater::incrementCostsAcuteOIUntreated(const double *costArray, doubl
 	incrementCostsCommon(costArray, 1.0, multiplier);
 } /* end incrementCostsAcuteOIUntreated */
 
-/** \brief incrementCostsDeath adds a death medicine cost to the patients total costs
+/** \brief incrementCostsDeath adds an array of type-stratified costs to the patients total costs and increments type-stratified cout file cost outputs
  *
- *	overloaded to take in either a single cost value or a COST_NUM_TYPES sized array of costs
- *	\param cost a double representing the cost to be added
+ *	\param costArray a double representing the array of type-stratified costs to be added
  *	\param percent a double representing the percent of the cost to apply
+ *  \param multiplier a double for any cost multipliers
  *
- *
- *	\see StateUpdater::incrementCostsCommon(const double*, double)
+ * NOTE: This is only called on the costs of "basic" causes of death for people in care, plus DTH_ACTIVE_TB. This is because those death cost inputs are stratified by cost type, not just single values. Other (single-value) death costs are incremented using incrementCostsMisc. 
+ * 
+ *	\see StateUpdater::incrementCostsCommon(const double*, double, double)
  */
 void StateUpdater::incrementCostsDeath(const double *costArray, double percent, double multiplier) {
-	double discountedCostTotal = 0.0;
 	double undiscountedCostTotal = 0.0;
+	const double discFactor = runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
-		discountedCostTotal += costArray[i];
 		undiscountedCostTotal += costArray[i];
 	}
 	undiscountedCostTotal *= percent * multiplier;
-	discountedCostTotal *= patient->generalState.discountFactor * percent * multiplier;
+
+	const double discountedCostTotal = undiscountedCostTotal * discFactor;
 
 	//Update coststats variables
 	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
@@ -6592,7 +6838,7 @@ void StateUpdater::incrementCostsDeath(const double *costArray, double percent, 
 
 			for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].costsDeathCategory[j] += costArray[j] * percent * multiplier;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsDeathCategory[j] += costArray[j]*patient->generalState.discountFactor * percent * multiplier;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].costsDeathCategory[j] += costArray[j]*discFactor * percent * multiplier;
 			}
 
 			if (patient->monitoringState.hasObservedCD4){
@@ -6600,7 +6846,7 @@ void StateUpdater::incrementCostsDeath(const double *costArray, double percent, 
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsDeath += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsDeathCategory[j] += costArray[j] * percent * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsDeathCategory[j] += costArray[j]*patient->generalState.discountFactor * percent * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].costsDeathCategory[j] += costArray[j]*discFactor * percent * multiplier;
 				}
 			}
 			else{
@@ -6608,7 +6854,7 @@ void StateUpdater::incrementCostsDeath(const double *costArray, double percent, 
 				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsDeath += discountedCostTotal;
 				for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
 					costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].costsDeathCategory[j] += costArray[j ]* percent * multiplier;
-					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsDeathCategory[j] += costArray[j]*patient->generalState.discountFactor * percent * multiplier;
+					costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].costsDeathCategory[j] += costArray[j]*discFactor * percent * multiplier;
 				}
 			}
 		}
@@ -6669,7 +6915,7 @@ void StateUpdater::incrementCostsTBProviderVisit(const double *costArray, double
 	incrementCostsTBCommon(costArray, percent, multiplier);
 
     for (int i = 0; i < SimContext::COST_NUM_TYPES; i++){
-        runStats->overallCosts.costsTBProviderVisits[i] += costArray[i] * percent * multiplier* patient->generalState.discountFactor;
+        runStats->overallCosts.costsTBProviderVisits[i] += costArray[i] * percent * multiplier* runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	}
 } /* end incrementCostsTBProviderVisit */
 
@@ -6684,7 +6930,7 @@ void StateUpdater::incrementCostsTBMedVisit(const double *costArray, double perc
 	incrementCostsTBCommon(costArray, percent, multiplier);
 
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++){
-        runStats->overallCosts.costsTBMedicationVisits[i] += costArray[i] * percent * multiplier* patient->generalState.discountFactor;
+        runStats->overallCosts.costsTBMedicationVisits[i] += costArray[i] * percent * multiplier* runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	}
 } /* end incrementCostsTBMedVisit */
 
@@ -6712,14 +6958,15 @@ void StateUpdater::updateInitialDistributions() {
  * \param percentOfMonth a double representing the percent of the month the patient was alive: if the patient died this month, this value should be 0.5.  If the patient did not die, this value should be 1.0
  **/
 void StateUpdater::updatePatientSurvival(double percentOfMonth) {
-	patient->generalState.LMsDiscounted += percentOfMonth * patient->generalState.discountFactor;
+	const RunStats::DiscountFactor * discFactors = runStats->getDiscountFactor(patient->generalState.monthNum);
+	patient->generalState.LMsDiscounted += percentOfMonth * discFactors->discountFactor;
 	patient->generalState.qualityAdjustLMsDiscounted +=
-		percentOfMonth * patient->generalState.discountFactor * patient->generalState.QOLValue;
+		percentOfMonth * discFactors->discountFactor * patient->generalState.QOLValue;
 	patient->generalState.LMsUndiscounted += percentOfMonth;
 	for( int i = 0; i < SimContext::NUM_DISCOUNT_RATES; i++){
-		patient->generalState.multDiscLMs[i] += percentOfMonth * patient->generalState.multDiscFactorBenefit[i];
+		patient->generalState.multDiscLMs[i] += percentOfMonth * discFactors->multDiscFactorBenefit[i];
 		patient->generalState.multDiscQALMs[i] +=
-				percentOfMonth * patient->generalState.multDiscFactorBenefit[i] * patient->generalState.QOLValue;
+				percentOfMonth * discFactors->multDiscFactorBenefit[i] * patient->generalState.QOLValue;
 	}
 } /* end updatePatientSurvival */
 
@@ -6729,27 +6976,37 @@ void StateUpdater::updatePatientSurvival(double percentOfMonth) {
  *	\param percentOfMonth a double representing the percent of the month the patient was alive: if the patient died this month, this value should be 0.5.  If the patient did not die, this value should be 1.0
  **/
 void StateUpdater::updateOverallSurvival(double percentOfMonth) {
+	const double discountFactor = runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
+	// Start with CHRM outputs that apply to both HIV+ and HIV-
+	for(int i = 0; i < SimContext::CHRM_NUM; i++){
+		if(patient->diseaseState.hasTrueCHRMs[i]){
+			// For each CHRM they have, determine the current stage and increment total LMs and QALMs
+			int stage = patient->diseaseState.currCHRMStage[i];
+			runStats->overallSurvival.LMsInCHRMStage[i][stage] += percentOfMonth * discountFactor;
+			runStats->overallSurvival.QALMsInCHRMStage[i][stage] += percentOfMonth * discountFactor * patient->generalState.QOLValue;
+		}
+	}
 	SimContext::HIV_ID detectedState = patient->monitoringState.isDetectedHIVPositive ? SimContext::HIV_ID_IDEN : SimContext::HIV_ID_UNID;
 	if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG)
 		detectedState = SimContext::HIV_ID_NEG;
 	// Update survival statistics by detected HIV state first
 	runStats->overallSurvival.LMsHIVState[detectedState] +=
-		percentOfMonth * patient->generalState.discountFactor;
+		percentOfMonth * discountFactor;
 	runStats->overallSurvival.QALMsHIVState[detectedState] +=
-		percentOfMonth * patient->generalState.discountFactor * patient->generalState.QOLValue;
+		percentOfMonth * discountFactor * patient->generalState.QOLValue;
 
 	// If HIV negative, only update a few additional survival statistics and return
 	if (patient->diseaseState.infectedHIVState == SimContext::HIV_INF_NEG) {
 		runStats->overallSurvival.LMsInScreening +=
-			percentOfMonth * patient->generalState.discountFactor;
+			percentOfMonth * discountFactor;
 		runStats->overallSurvival.QALMsInScreening +=
-			percentOfMonth * patient->generalState.discountFactor * patient->generalState.QOLValue;
+			percentOfMonth * discountFactor * patient->generalState.QOLValue;
 		if(patient->monitoringState.hasPrEP)
-			runStats->overallSurvival.LMsHIVNegativeOnPrEP += percentOfMonth * patient->generalState.discountFactor;
+			runStats->overallSurvival.LMsHIVNegativeOnPrEP += percentOfMonth * discountFactor;
 		for(int i = 0; i < SimContext::CHRM_NUM; i++){
 			if(patient->diseaseState.hasTrueCHRMs[i]){
 				runStats->overallSurvival.LMsCHRMHistoryCHRMsHIVNeg[i]+=
-					percentOfMonth*patient->generalState.discountFactor;
+					percentOfMonth*discountFactor;
 			}
 		}	
 		return;
@@ -6758,38 +7015,38 @@ void StateUpdater::updateOverallSurvival(double percentOfMonth) {
 	// Update all the overall survival statistics for HIV positive patients
 	if (patient->diseaseState.typeTrueOIHistory == SimContext::HIST_EXT_N) {
 		runStats->overallSurvival.LMsNoOIHistoryCD4[patient->diseaseState.currTrueCD4Strata] +=
-			percentOfMonth * patient->generalState.discountFactor;
+			percentOfMonth * discountFactor;
 	}
 	else {
 		runStats->overallSurvival.LMsOIHistoryCD4[patient->diseaseState.currTrueCD4Strata] +=
-			percentOfMonth * patient->generalState.discountFactor;
+			percentOfMonth * discountFactor;
 	}
 	for (int i = 0; i < SimContext::OI_NUM; i++) {
 		if (patient->diseaseState.hasTrueOIHistory[i]) {
 			runStats->overallSurvival.LMsOIHistoryOIs[i] +=
-				percentOfMonth * patient->generalState.discountFactor;
+				percentOfMonth * discountFactor;
 		}
 		else {
 			runStats->overallSurvival.LMsNoOIHistoryOIs[i] +=
-				percentOfMonth * patient->generalState.discountFactor;
+				percentOfMonth * discountFactor;
 		}
 	}
 	for(int i=0;i<SimContext::CHRM_NUM;i++){
 		if(patient->diseaseState.hasTrueCHRMs[i]){
 			runStats->overallSurvival.LMsCHRMHistoryCHRMsHIVPos[i]+=
-					percentOfMonth*patient->generalState.discountFactor;
+					percentOfMonth*discountFactor;
 		}
 	}
 	runStats->overallSurvival.LMsHVL[patient->diseaseState.currTrueHVLStrata] +=
-		percentOfMonth * patient->generalState.discountFactor;
+		percentOfMonth * discountFactor;
 	runStats->overallSurvival.LMsHVLSetpoint[patient->diseaseState.setpointHVLStrata] +=
-		percentOfMonth * patient->generalState.discountFactor;
+		percentOfMonth * discountFactor;
 	runStats->overallSurvival.LMsInRegularCEPAC +=
-		percentOfMonth * patient->generalState.discountFactor;
+		percentOfMonth * discountFactor;
 	runStats->overallSurvival.LMsGender[patient->generalState.gender] +=
-		percentOfMonth * patient->generalState.discountFactor;
+		percentOfMonth * discountFactor;
 	runStats->overallSurvival.QALMsGender[patient->generalState.gender] +=
-		percentOfMonth * patient->generalState.discountFactor * patient->generalState.QOLValue;
+		percentOfMonth * discountFactor * patient->generalState.QOLValue;
 } /* end updateOverallSurvival */
 
 /* \brief updateCostStats updates statistics used for the coststats file
@@ -6797,20 +7054,21 @@ void StateUpdater::updateOverallSurvival(double percentOfMonth) {
 *	\param percentOfMonth a double representing the percent of the month the patient was alive: if the patient died this month, this value should be 0.5.  If the patient did not die, this value should be 1.0
 */
 void StateUpdater::updateCostStats (double percentOfMonth){
+	const double discountFactor = runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	//Update sums for life months for cost statistics
 	for (int i = 0; i < SimContext::COST_SUBGROUPS_NUM; i++){
 		//Life months
 		if (patient->generalState.costSubgroups[i]){
 			costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_ALL][i].LMs += percentOfMonth;
-			costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].LMs += percentOfMonth * patient->generalState.discountFactor;
+			costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_ALL][i].LMs += percentOfMonth * discountFactor;
 
 			if (patient->monitoringState.hasObservedCD4){
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].LMs += percentOfMonth;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].LMs += percentOfMonth * patient->generalState.discountFactor;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][patient->monitoringState.currObservedCD4Strata][i].LMs += percentOfMonth * discountFactor;
 			}
 			else{
 				costStats->allStats[SimContext::COST_REPORT_UNDISCOUNTED][SimContext::COST_CD4_NONE][i].LMs += percentOfMonth;
-				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].LMs += percentOfMonth * patient->generalState.discountFactor;
+				costStats->allStats[SimContext::COST_REPORT_DISCOUNTED][SimContext::COST_CD4_NONE][i].LMs += percentOfMonth * discountFactor;
 			}
 		}
 	}
@@ -6907,6 +7165,17 @@ void StateUpdater::updateLongitSurvival() {
 		currTime->propRespSumCare[patient->monitoringState.careState] += patient->generalState.responseBaselineLogit;
 		currTime->propRespSumSquaresCare[patient->monitoringState.careState] += patient->generalState.responseBaselineLogit * patient->generalState.responseBaselineLogit;
 		
+		bool combinedCHRMsIndex[7];
+		for (int i = 0; i < 7; i++){
+			combinedCHRMsIndex[i] = patient->diseaseState.hasTrueCHRMs[i];
+		}
+		currTime->numWithCHRMCombination[combinedCHRMsIndex[0]][combinedCHRMsIndex[1]][combinedCHRMsIndex[2]]
+		[combinedCHRMsIndex[3]][combinedCHRMsIndex[4]]
+		[combinedCHRMsIndex[5]][combinedCHRMsIndex[6]][gender]++;
+		currTime->numWithCHRMCombinationAge[combinedCHRMsIndex[0]][combinedCHRMsIndex[1]][combinedCHRMsIndex[2]]
+		[combinedCHRMsIndex[3]][combinedCHRMsIndex[4]]
+		[combinedCHRMsIndex[5]][combinedCHRMsIndex[6]][gender][getAgeCategoryCombinedCHRMs(patient->generalState.ageMonths)]++;
+		
 		bool hasCHRMs=false;
 		int ageCatCHRMs = 0;
 		for(int i=0;i<SimContext::CHRM_NUM;i++){
@@ -6917,6 +7186,7 @@ void StateUpdater::updateLongitSurvival() {
 				currTime->numCHRMsGender[i][patient->generalState.gender]++;
 				if(patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG)
 					currTime->numCHRMsCD4[i][patient->diseaseState.currTrueCD4Strata]++;
+				currTime->numCHRMsByStage[i][patient->diseaseState.currCHRMStage[i]]++;
 				hasCHRMs=true;
 			}
 		}
@@ -6925,7 +7195,7 @@ void StateUpdater::updateLongitSurvival() {
 			currTime->numCHRMsGenderTotal[patient->generalState.gender]++;
 			currTime->numAliveWithCHRMsDetState[detectedState]++;
 			if(patient->diseaseState.infectedHIVState != SimContext::HIV_INF_NEG)
-				currTime->numCHRMsCD4Total[patient->diseaseState.currTrueCD4Strata]++;						
+				currTime->numCHRMsCD4Total[patient->diseaseState.currTrueCD4Strata]++;
 		}
 		else{
 			currTime->numAliveWithoutCHRMsDetState[detectedState]++;
@@ -7565,52 +7835,44 @@ int StateUpdater::getAgeCategoryLinkageStats(int ageMonths) {
  **/
 int StateUpdater::getAgeCategoryCHRMs(int ageMonths, int CHRMType) {
 	int ageYears = ageMonths / 12;
-
-	for (int i = 0; i < SimContext::CHRM_AGE_CAT_NUM-1; i++){
-		if (ageYears < simContext->getCHRMsInputs()->ageBounds[CHRMType][i])
-			return i;
+	int low = 0;
+    int high = SimContext::CHRM_AGE_CAT_NUM;
+    int mid = 24;
+	while(mid < SimContext::CHRM_AGE_CAT_NUM-1){
+		if(ageYears < simContext->getCHRMsInputs()->ageBounds[CHRMType][mid]){
+			if(mid == 0 || ageYears >= simContext->getCHRMsInputs()->ageBounds[CHRMType][mid-1]){
+				return mid;
+			}
+			else{
+				high = mid;
+			}
+		}
+		else{
+		    low = mid;
+		}
+		mid = low + (high-low)/2;
 	}
 	return SimContext::CHRM_AGE_CAT_NUM-1;
 }
 
-/** \brief getAgeCategoryCHRMsMthsStart returns the patient age category to be used when Orphans are enabled to determine the age in months ('months since start') of any children ('prevalent CHRMs') the patient has at model start
+/** \brief getAgeCategoryCombinedCHRMs returns the combined CHRM output age category for the given age
  *
- * \param ageMonths an integer representing the age in months of the patient, for whom we will return the associated age category
+ * \param ageMonths an integer representing the exact age of which to return the age category
  *
- * \return an integer representing the index of the patient age categories for determining the age in months ('months since start') of the child ('CHRM')
+ * \return an integer representing the index of the combined CHRM output age categories
  **/
-int StateUpdater::getAgeCategoryCHRMsMthsStart(int ageMonths) {
+int StateUpdater::getAgeCategoryCombinedCHRMs(int ageMonths) {
 	int ageYears = ageMonths / 12;
-	if (ageYears < 15)
+
+	if (ageYears < 20)
 		return 0;
-	if (ageYears <= 19)
-		return 1;
-	if (ageYears <= 24)
-		return 2;
-	if (ageYears <= 29)
-		return 3;
-	if (ageYears <= 34)
-		return 4;
-	if (ageYears <= 39)
-		return 5;
-	if (ageYears <= 44)
-		return 6;
-	if (ageYears <= 49)
-		return 7;
-	if (ageYears <= 54)
-		return 8;
-	if (ageYears <= 59)
-		return 9;
-	if (ageYears <= 64)
-		return 10;
-	if (ageYears <= 69)
-		return 11;
-	if (ageYears <= 74)
-		return 12;
-	if (ageYears <= 79)
+	if (ageYears >= 80)
 		return 13;
-	return 14;
+	else{
+		return 1 + (ageYears - 20)/5;
+	}
 }
+
 /** \brief getAgeCategoryCD4Metric returns the CD4 metric for the given age 
  * 
  * \param ageMonths an integer representing the exact age of which to return the CD4 measurement age category
@@ -7840,6 +8102,8 @@ RunStats::TimeSummary *StateUpdater::getTimeSummaryForUpdate() {
 			return runStats->timeSummaries[timePeriod];
 
 		// Add new time summaries until reach desired time period
+		// TODO figure out why this is a loop
+		assert(runStats->timeSummaries.size() == timePeriod);
 		for (int i = (int) runStats->timeSummaries.size(); i <= timePeriod; i++) {
 			RunStats::TimeSummary *currTime = new RunStats::TimeSummary();
 			runStats->initTimeSummary(currTime);
@@ -7852,27 +8116,6 @@ RunStats::TimeSummary *StateUpdater::getTimeSummaryForUpdate() {
 	return NULL;
 } /* end getTimeSummaryForUpdate */
 
-/** \brief getOrphanStatsForUpdate returns a non-const pointer to the OrphanStats object for the current time period,
- *
- * \return the OrphanStats for the current time; creates a new one if needed
- **/
-RunStats::OrphanStats *StateUpdater::getOrphanStatsForUpdate() {
-	int timePeriod = patient->generalState.monthNum;
-
-	if (timePeriod < (int) runStats->orphanStats.size())
-		return runStats->orphanStats[timePeriod];
-
-	// Add new orphan stats until reach desired time period
-	for (int i = (int) runStats->orphanStats.size(); i <= timePeriod; i++) {
-		RunStats::OrphanStats *currTime = new RunStats::OrphanStats();
-		runStats->initOrphanStats(currTime);
-		currTime->timePeriod = i;
-		runStats->orphanStats.push_back(currTime);
-	}
-	return runStats->orphanStats[timePeriod];
-
-} /* end getOrphanStatsForUpdate */
-
 /** \brief incrementCostsCommon increases all general cost stats that are independent of the type of cost
  *
  * overloaded to take in either a single cost value or a COST_NUM_TYPES sized array of costs
@@ -7883,16 +8126,15 @@ RunStats::OrphanStats *StateUpdater::getOrphanStatsForUpdate() {
  *	\param percent a double representing the percent of the cost to apply
  **/
 void StateUpdater::incrementCostsCommon(double cost, double percent) {
-	double discountFactor = patient->generalState.discountFactor;
-	double discountedCost = cost * discountFactor * percent;
-	double undiscountedCost = cost * percent;
+	const RunStats::DiscountFactor *discFactors = runStats->getDiscountFactor(patient->generalState.monthNum);
+	const double discountedCost = cost * discFactors->discountFactor * percent;
+	const double undiscountedCost = cost * percent;
 
 	// Update the patient state costs
 	patient->generalState.costsDiscounted += discountedCost;
 
 	for( int i = 0; i < SimContext::NUM_DISCOUNT_RATES; i++){
-		double multDiscountedCost = cost * patient->generalState.multDiscFactorCost[i]*percent;
-		patient->generalState.multDiscCosts[i] += multDiscountedCost;
+		patient->generalState.multDiscCosts[i] += cost * discFactors->multDiscFactorCost[i]*percent;
 	}
 
 	//Update coststats variables
@@ -7950,7 +8192,7 @@ void StateUpdater::incrementCostsCommon(double cost, double percent) {
  *	\param multiplier a double defaulting to 1, used when updating general medicine costs (see StateUpdater::incrementCostsGeneralMedicine)
  **/
 void StateUpdater::incrementCostsCommon(const double *costArray, double percent, double multiplier) {
-	double discountFactor = patient->generalState.discountFactor;
+	const RunStats::DiscountFactor *discFactors =  runStats->getDiscountFactor(patient->generalState.monthNum);
 	double discountedCostArray[SimContext::COST_NUM_TYPES];
 	double discountedCostTotal = 0;
 	double undiscountedCostArray[SimContext::COST_NUM_TYPES];
@@ -7958,14 +8200,12 @@ void StateUpdater::incrementCostsCommon(const double *costArray, double percent,
 
 	// Calculated the discounted cost of each type and the total costs
 	for (int i = 0; i < SimContext::COST_NUM_TYPES; i++) {
-		discountedCostArray[i] = costArray[i] * discountFactor * percent * multiplier;
+		discountedCostArray[i] = costArray[i] * discFactors->discountFactor * percent * multiplier;
 		discountedCostTotal += discountedCostArray[i];
 
 		undiscountedCostArray[i] = costArray[i] * percent * multiplier;
 		undiscountedCostTotal += undiscountedCostArray[i];
 	}
-
-
 
 	// Update the patient state costs
 	patient->generalState.costsDiscounted += discountedCostTotal;
@@ -7974,7 +8214,7 @@ void StateUpdater::incrementCostsCommon(const double *costArray, double percent,
 		double multDiscCostTotal = 0;
 		double multDiscCostArray[SimContext::COST_NUM_TYPES];
 		for (int j = 0; j < SimContext::COST_NUM_TYPES; j++){
-			multDiscCostArray[j] = costArray[j]*patient->generalState.multDiscFactorCost[i]*percent*multiplier;
+			multDiscCostArray[j] = costArray[j]*discFactors->multDiscFactorCost[i]*percent*multiplier;
 			multDiscCostTotal += multDiscCostArray[j];
 		}
 		patient->generalState.multDiscCosts[i] += multDiscCostTotal;
@@ -8045,8 +8285,7 @@ void StateUpdater::incrementCostsCommon(const double *costArray, double percent,
  *	\param percent a double representing the percent of the cost to apply
  **/
 void StateUpdater::incrementCostsTBCommon(double cost, double percent) {
-	double discountFactor = patient->generalState.discountFactor;
-	double discountedCost = cost * discountFactor * percent;
+	const double discountedCost = cost * runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor * percent;
 
 	// Update the patient state costs
 	runStats->overallCosts.costsTBTotal += discountedCost;
@@ -8068,7 +8307,7 @@ void StateUpdater::incrementCostsTBCommon(double cost, double percent) {
  *	\param percent a double representing the percent of the cost to apply
  **/
 void StateUpdater::incrementCostsTBCommon(const double *costArray, double percent, double multiplier) {
-	double discountFactor = patient->generalState.discountFactor;
+	const double discountFactor = runStats->getDiscountFactor(patient->generalState.monthNum)->discountFactor;
 	double discountedCostArray[SimContext::COST_NUM_TYPES];
 	double discountedCostTotal = 0;
 

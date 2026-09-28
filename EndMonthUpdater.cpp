@@ -230,14 +230,10 @@ void EndMonthUpdater::performMonthlyUpdates() {
 				incrementCostsMisc(cost, 1.0);
 			}
 		}
-		else if ((causeOfDeath >= SimContext::DTH_CHRM_1) && (causeOfDeath < SimContext::DTH_CHRM_1 + SimContext::CHRM_NUM)) {
-			double cost = simContext->getCHRMsInputs()->costDeathCHRMs[causeOfDeath - SimContext::DTH_CHRM_1];
-			incrementCostsMisc(cost, 1.0);
-		}
-		/**  - ART toxicity death is incurred in the MortalityUpdater
+		/**  - ART toxicity death and CHRM death costs are incurred in the MortalityUpdater
 			 - Other causes of death incur no additional costs */
 	}
-	/** Assess routine care QOL or QOL in the month of death */
+	/** Assess routine care QOL or other QOL modifiers for those who are alive */
 	if (patient->isAlive()) {
 		/** If alive, use QOL modifier with either acute OI, undetected HIV, or routine care levels */
 		if (patient->getDiseaseState()->hasCurrTrueOI) {
@@ -266,39 +262,7 @@ void EndMonthUpdater::performMonthlyUpdates() {
             accumulateQOLModifier(simContext->getHIVTestInputs()->PrEPQOL[risk]);
 		}
 	}
-	else {
-		/** If month of death, use QOL modifier for the cause of death */
-		SimContext::DTH_CAUSES causeOfDeath = patient->getDiseaseState()->causeOfDeath;
-		if ((causeOfDeath < SimContext::OI_NUM)) {
-			accumulateQOLModifier(simContext->getQOLInputs()->deathBasicQOL[causeOfDeath]);
-		}
-		else if (causeOfDeath == SimContext::DTH_HIV) {
-			if (!patient->getMonitoringState()->isDetectedHIVPositive) {
-				accumulateQOLModifier(simContext->getHIVTestInputs()->HIVDeathQOLHIVUndetected);
-			}
-			else {
-				accumulateQOLModifier(simContext->getQOLInputs()->deathBasicQOL[SimContext::DTH_HIV]);
-			}
-		}
-		else if (causeOfDeath == SimContext::DTH_BKGD_MORT) {
-			if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG) {
-				accumulateQOLModifier(simContext->getHIVTestInputs()->deathQOLHIVNegative);
-			}
-			else if (!patient->getMonitoringState()->isDetectedHIVPositive) {
-				accumulateQOLModifier(simContext->getHIVTestInputs()->backgroundMortDeathQOLHIVUndetected);
-			}
-			else {
-				accumulateQOLModifier(simContext->getQOLInputs()->deathBasicQOL[SimContext::DTH_BKGD_MORT]);
-			}
-		}
-		else if(causeOfDeath == SimContext::DTH_ACTIVE_TB){
-			accumulateQOLModifier(simContext->getTBInputs()->QOLModDeathActiveTB);
-		}
-		else if ((causeOfDeath >= SimContext::DTH_CHRM_1) && (causeOfDeath < SimContext::DTH_CHRM_1 + SimContext::CHRM_NUM)) {
-			accumulateQOLModifier(simContext->getCHRMsInputs()->QOLModDeathCHRMs[causeOfDeath - SimContext::DTH_CHRM_1]);
-		}
-		/** Other causes of death incur no additional QOL modifiers */
-	}
+	/* Death QoL modifiers are applied in MortalityUpdater::accumulateDeathQOLModifier */
 	/** now all the QOL modifiers have been applied, finalize the patient's QOL value */
 	finalizeQOLValue();
 
@@ -349,13 +313,8 @@ void EndMonthUpdater::performMonthlyUpdates() {
 
 		}
 
-		/** Increment the simulation month number and patient age */
+		/** Increment the simulation month number and patient age and update discount factors as needed */
 		incrementMonth();
-		/** Increment the discount factor */
-		incrementDiscountFactor(simContext->getRunSpecsInputs()->discountFactor);
-		for(int i = 0; i < simContext->NUM_DISCOUNT_RATES; i++){
-			incrementMultDiscountFactor(simContext->getRunSpecsInputs()->multDiscountRatesCost[i], simContext->getRunSpecsInputs()->multDiscountRatesBenefit[i], i);
-		}
 	} /** end if patient is alive */
 	else {
 		/** Increment the patient and overall survival stats */

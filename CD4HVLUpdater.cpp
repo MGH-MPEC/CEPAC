@@ -74,6 +74,8 @@ void CD4HVLUpdater::performMonthlyUpdates() {
 			probHVLChange = simContext->getPedsARTInputs(artLineNum)->monthlyProbHVLChangeEarly[efficacy];
 			numHVLChange = simContext->getPedsARTInputs(artLineNum)->monthlyNumStrataHVLChangeEarly[efficacy];
 		}
+		//Temporary bit of data validation; doesn't make sense for this to be 0 - should it be initialised to 1 instead?
+		assert(numHVLChange > 0);
 		double randNum = CepacUtil::getRandomDouble(40010, patient);
 		if (randNum < probHVLChange) {
 			int newHVL = hvlStrata;
@@ -88,6 +90,12 @@ void CD4HVLUpdater::performMonthlyUpdates() {
 					newHVL = targetHVL;
 			}
 			setTrueHVLStrata((SimContext::HVL_STRATA) newHVL);
+			if(newHVL == SimContext::HVL_VLO){
+				setCHRMHIVState(SimContext::CHRM_HIV_SUPP);
+			}
+			else if(hvlStrata == SimContext::HVL_VLO){
+				setCHRMHIVState(SimContext::CHRM_HIV_UNSUPP);
+			}
 		}
 	}
 

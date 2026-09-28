@@ -584,7 +584,15 @@ void HIVInfectionUpdater::performHIVNewInfectionUpdates(){
 			}//If we choose to set to this HVL Strata...
 			randNum -= simContext->getHIVTestInputs()->initialAcuteHVLDistribution[cd4Strata][i];
 		}//end for loop through all HVL strata
-
+		
+		//Update CHRM incidence and mortality risks, which are HIV-stratified
+		setCHRMMortRisks(false);
+		SimContext::CHRM_HIV_STATE chrmHIVState = SimContext::CHRM_HIV_UNSUPP;
+		if(patient->getDiseaseState()->currTrueHVLStrata == SimContext::HVL_VLO){
+			chrmHIVState = SimContext::CHRM_HIV_SUPP;
+		}
+		setCHRMHIVState(chrmHIVState);
+		
 		/** - Update the initial distributions at time of infection statistics */
 		updateInitialDistributions();
 
@@ -633,6 +641,13 @@ void HIVInfectionUpdater::performHIVNewInfectionUpdates(){
 		setTrueHVLStrata(hvlStrata);
 		setSetpointHVLStrata(hvlStrata);
 		setTargetHVLStrata(hvlStrata);
+		//Update CHRM incidence and mortality risks, which are HIV-stratified
+		setCHRMMortRisks(false);
+		SimContext::CHRM_HIV_STATE chrmHIVState = SimContext::CHRM_HIV_UNSUPP;
+		if(hvlStrata == SimContext::HVL_VLO){
+			chrmHIVState = SimContext::CHRM_HIV_SUPP;
+		}
+		setCHRMHIVState(chrmHIVState);
 
 		/** - Print tracing information for infection and the initial CD4/HVL */
 		if (patient->getGeneralState()->tracingEnabled) {
@@ -938,7 +953,7 @@ void HIVInfectionUpdater::performPediatricDiseaseUpdates() {
 			/** Check whether the risk of death from HIV infant proph from a past dose is still active and add the death rate ratio if applicable*/
 			if(patient->getPedsState()->hasInfantHIVProphMajorToxicity[i] && patient->getGeneralState()->monthNum - patient->getPedsState()->monthOfInfantHIVProphMajorToxicity[i] < infantProph.infantProphMajorToxProbDeathDuration){
 				if(infantProph.infantProphMajorToxProbDeath > 0){
-					addMortalityRisk(SimContext::DTH_TOX_INFANT_HIV_PROPH, infantProph.infantProphMajorToxProbDeath, infantProph.infantProphMajorToxDeathCost);
+					addMortalityRisk(SimContext::DTH_TOX_INFANT_HIV_PROPH, infantProph.infantProphMajorToxProbDeath, SimContext::QOL_NULL_VALUE, infantProph.infantProphMajorToxDeathCost);
 				}
 			} 
 		} // end code for this proph line and move on to next

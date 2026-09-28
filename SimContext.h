@@ -101,16 +101,17 @@ public:
 	/** Strings corresponding to SimContext::OI_TYPE from RunSpecs input tab, RunSpecs B20-B34 */
 	static char OI_STRS[OI_NUM][32];	  // from RunSpecs input tab, RunSpecs B20-B34
 	/** The size of SimContext::DTH_CAUSES */
-	static const int DTH_NUM_CAUSES = 38;
+	static const int DTH_NUM_CAUSES = 31;
 	/** Number of basic death causes (OIs, background mortality and HIV only) */
 	static const int DTH_NUM_CAUSES_BASIC = 17;
-	/** Enum of the death causes */
+	/** Enum of the death causes.  New causes must be added after the basic ones, since the
+		FOB_Dth and QOLDeath inputs are read positionally over the first DTH_NUM_CAUSES_BASIC entries */
 	enum DTH_CAUSES {DTH_OI_1, DTH_OI_2, DTH_OI_3, DTH_OI_4, DTH_OI_5, DTH_OI_6,
 		DTH_OI_7, DTH_OI_8, DTH_OI_9, DTH_OI_10, DTH_OI_11, DTH_OI_12, DTH_OI_13,
-		DTH_OI_14, DTH_OI_15, DTH_HIV, DTH_BKGD_MORT, DTH_ACTIVE_TB, 
+		DTH_OI_14, DTH_OI_15, DTH_HIV, DTH_BKGD_MORT, DTH_ACTIVE_TB,
 		DTH_TOX_ART, DTH_TOX_PROPH, DTH_TOX_TB_PROPH, DTH_TOX_TB_TREATM, DTH_TOX_INFANT_HIV_PROPH,
-		DTH_CHRM_1, DTH_CHRM_2, DTH_CHRM_3, DTH_CHRM_4, DTH_CHRM_5, DTH_CHRM_6, DTH_CHRM_7, DTH_CHRM_8, DTH_CHRM_9, DTH_CHRM_10,
-		DTH_RISK_1, DTH_RISK_2, DTH_RISK_3, DTH_RISK_4, DTH_RISK_5};
+		DTH_CHRM, DTH_CHRM_FATAL_INCID,
+		DTH_RISK_1, DTH_RISK_2, DTH_RISK_3, DTH_RISK_4, DTH_RISK_5, DTH_MAX_MONTH};
 	/** Strings corresponding to SimContext::DTH_CAUSES filled in with OIs and CHRMs */
 	static char DTH_CAUSES_STRS[DTH_NUM_CAUSES][32];	// filled in with OIs and CHRMs
 	/** Enum of the PSA background mortality modifier types */
@@ -137,6 +138,8 @@ public:
 		DTH_CAUSES causeOfDeath;
 		/** The probability of death due to this risk */
 		double probDeath;
+		/** The QOL modifier applied if this death occurs */
+		double QOLDeath;
 		/** The cost accrued if this death occurs */
 		double costDeath;
 	};
@@ -145,11 +148,16 @@ public:
 	static const int CHRM_NUM = 10;
 	enum CHRM_TYPE {CHRM_1, CHRM_2, CHRM_3, CHRM_4, CHRM_5, CHRM_6, CHRM_7, CHRM_8, CHRM_9, CHRM_10};
 	static char CHRM_STRS[CHRM_NUM][32];	  // from CHRMs input tab, CHRMs B4-B7
-	static const int CHRM_AGE_CAT_NUM = 7;
-	static const char *CHRM_AGE_CAT_STRS[];
+	static const int CHRM_AGE_CAT_NUM = 50;
 	static const int CHRM_TIME_PER_NUM = 3;
-	static const int CHRM_ORPHANS_AGE_CAT_NUM = 15;
-	static const int CHRM_ORPHANS_OUTPUT_AGE_CAT_NUM = 19;
+	static const int CHRM_COMB_AGE_CAT_NUM = 14;
+	static const int SPLINE_REGRESSION_NUM_KNOTS = 20;
+	static const int CHRM_HISTORY_NUM_GROUPS = 10;
+	enum CHRM_HIV_STATE {CHRM_HIV_NEG, CHRM_HIV_SUPP, CHRM_HIV_UNSUPP};
+	/* size of SimContext::CHRM_HIV_STATE */
+	static const int CHRM_HIV_NUM_STATES = 3;
+	/* Number of possible prevalence states (possible combinations of first 5 CHRM types) */
+	static const int CHRM_PREVAL_NUM_STATES = 32;
 
 	/* Cost tab constants */
 	static const int COST_AGE_CAT_NUM = 7;
@@ -229,9 +237,9 @@ public:
 	/** Strings corresponding to SimContext::RESP_TYPE */
 	static const char *RESP_TYPE_STRS[];
 	/**size of SimContext::HET_OUTCOME */
-	static const int HET_NUM_OUTCOMES = 10;
+	static const int HET_NUM_OUTCOMES = 9;
 	/** An enum of heterogeneity outcome types*/
-	enum HET_OUTCOME{HET_OUTCOME_SUPP,HET_OUTCOME_LATEFAIL,HET_OUTCOME_ARTEFFECT_OI,HET_OUTCOME_ARTEFFECT_CHRMS,HET_OUTCOME_ARTEFFECT_MORT,HET_OUTCOME_RESIST,HET_OUTCOME_TOX,HET_OUTCOME_COST,HET_OUTCOME_RESTART,HET_OUTCOME_RESUPP};
+	enum HET_OUTCOME{HET_OUTCOME_SUPP,HET_OUTCOME_LATEFAIL,HET_OUTCOME_ARTEFFECT_OI,HET_OUTCOME_ARTEFFECT_MORT,HET_OUTCOME_RESIST,HET_OUTCOME_TOX,HET_OUTCOME_COST,HET_OUTCOME_RESTART,HET_OUTCOME_RESUPP};
 	/** Strings corresponding to SimContexxt::HET_OUTCOME*/
 	static const char *HET_OUTCOME_STRS[];
 	/** The number of heterogeneity age categories */
@@ -362,6 +370,8 @@ public:
 	static const char *COST_TYPES_STRS[];
 	/** An enum of the possible methods for accumulating QOL */
 	enum QOL_CALC_TYPE{MULT, ADD, MIN, MARGINAL };
+	/** A default value for QOL which can be used across all methods; a subsitute for using -1 for N/A because -1 is a legitimate value for the additive method */
+	static constexpr double QOL_NULL_VALUE = -2.0;
 
 	/* TB specific constants */
 	/** Size of SimContext::TB_STRAIN */
@@ -601,22 +611,25 @@ public:
 		/** RunSpecs D7 */
 		double discountFactor;
 		double originalDiscRate;
-		/** RunSpecs E9 */
+		/** RunSpecs F9 */
 		double maxPatientCD4;
 		/** RunSpecs F36-F38 */
 		int monthRecordARTEfficacy[ART_NUM_MTHS_RECORD];
-		/** RunSpecs E12 */
+		/** RunSpecs E11-E13 */
 		bool randomSeedByTime;
-		/** RunSpecs E37 */
+		int fixedSeed;
+		/** RunSpecs E41 */
 		string userProgramLocale;
-		/** RunSpecs E40-G40 */
+		/** RunSpecs E17-G17 */
 		string inputVersion;
 		string modelVersion;
-		/** RunSpecs C46-C60 */
+		/** RunSpecs E44 */
+		int maxMonthNumber;
+		/** RunSpecs C48-C62 */
 		double OIsFractionOfBenefit[OI_NUM];
-		/** RunSpecs D46-D62 **/
+		/** RunSpecs D48-D63 **/
 		double deathFractionOfBenefit[DTH_NUM_CAUSES_BASIC-1];
-		/** RunSpecs C67-E81 **/
+		/** RunSpecs C69-E83 **/
 		bool severeOIs[OI_NUM];
 		/** RunSpecs C87-E91 **/
 		double CD4StrataUpperBounds[CD4_NUM_STRATA-1];
@@ -909,15 +922,14 @@ public:
 		double CD4ThresholdRTC;
 		//LTFU W8-W22 **/
 		bool severeOIsRTC[OI_NUM];
-		//LTFU U30-U32 **/
+		//LTFU U30-U31 **/
 		int maxMonthsAfterObservedFailureToRestartRegimen;
 		double probRestartRegimenWithoutObservedFailure;
-		bool recheckARTStartPoliciesAtRTC;
-		//LTFU Q37-Z44 **/
+		//LTFU Q36-Z42 **/
 		bool useProbSuppByPrevOutcome;
 		double probSuppressionWhenReturnToFailed[ART_NUM_LINES];
 		double probSuppressionWhenReturnToSuppressed[ART_NUM_LINES];
-		//LTFU T48-T49 **/
+		//LTFU T46-T47 **/
 		double probResumeInterventionRTC;
 		double costResumeInterventionRTC;
 
@@ -1110,6 +1122,7 @@ public:
 		double probDeathGenericRisk[RISK_FACT_NUM];
 		//NatHist D31-R43
 		double monthlyOIProbOffART[CD4_NUM_STRATA][OI_NUM][HIST_NUM];
+		// TODO CHRMs save onART prob to array to skip calculations for full responders?
 		//NatHist C48-R68
 		double monthlyOIProbOnARTMult[CD4_NUM_STRATA][OI_NUM];
 		//NatHist D73-R85
@@ -1132,43 +1145,69 @@ public:
 		one per simulation context */
 	class CHRMsInputs {
 	public:
-		//CHRMs P3
+		//TODO CHRMs update cell refs
+		//CHRMs J58
 		bool showCHRMsOutput;
 
-		//CHRMs P5, P7
-		bool enableOrphans;
-		bool showOrphansOutput;
-		//CHRMS C4-H13
+		//CHRMS C5-L53
 		int ageBounds[CHRM_NUM][CHRM_AGE_CAT_NUM-1];
-		// CHRMS I4-L14
+		// CHRMS C58-F68
 		double durationCHRMSstage[CHRM_TIME_PER_NUM-1][CHRM_NUM][2];
 		bool enableCHRMSDurationSqrtTransform;
 
+		//CHRMs T15-T34
+		double splineRegressionKnots[SPLINE_REGRESSION_NUM_KNOTS];
+
+		//CHRMs AG7-AP133
+		int incidenceHistoryGroups[CHRM_NUM][CHRM_HISTORY_NUM_GROUPS][CHRM_NUM];
+		//CHRMs AG140-AP149
+		int mortalityHistoryGroups[CHRM_HISTORY_NUM_GROUPS][CHRM_NUM];
+		//CHRMs AG158-AP204
+		// incides: base terms, history groups, hiv, gender
+		double mortalityBaseHistMultiCHRMs[2][CHRM_HISTORY_NUM_GROUPS][2][GENDER_NUM];
+		// indices: knot terms, history groups, hiv, gender
+		double mortalityAlphaMultiCHRMs[SPLINE_REGRESSION_NUM_KNOTS][CHRM_HISTORY_NUM_GROUPS][2][GENDER_NUM];
+		//CHRMs AG211-AL226
+		//Indices are CHRM type, CHRM group, stage, and gender
+		double costAdjustmentMultiCHRMs[CHRM_NUM][CHRM_HISTORY_NUM_GROUPS][CHRM_TIME_PER_NUM][GENDER_NUM];
+		double costDeathCHRM;
+		/** One-off probability that an incident CHRM is immediately fatal, by CHRM type and gender. This probability is applied in the month the CHRM is acquired, in addition to the Stage 1 CHRM death rate ratio. It is not used on prevalent CHRMS, for which it is assumed that they survived this risk even if the CHRM started the same month they enetered the model */
+		double probFatalIncidentCHRM[CHRM_NUM][GENDER_NUM];
+		/* cost of death from fatal incident CHRM, stratified by CHRM type and gender */
+		double costFatalIncidentCHRM[CHRM_NUM][GENDER_NUM];
+		/* QoL modifier of death from fatal incident CHRM, stratified by CHRM type and gender */
+		double QOLFatalIncidentCHRM[CHRM_NUM][GENDER_NUM];
+
 		// Cell notes are for first CHRM panel only where applicable; they repeat every 19 columns
 		//CHRMs X7-AK13
-		double probPrevalentCHRMsHIVneg[CHRM_NUM][GENDER_NUM][CHRM_AGE_CAT_NUM];
-		double probPrevalentCHRMs[CHRM_NUM][CD4_NUM_STRATA][GENDER_NUM][CHRM_AGE_CAT_NUM];
-		//CHRMs AD18-AH18
-		double probPrevalentCHRMsRiskFactorLogit[CHRM_NUM][RISK_FACT_NUM];
-		//CHRMs X17-Y17
-		double prevalentCHRMsMonthsSinceStartMean[CHRM_NUM];
-		double prevalentCHRMsMonthsSinceStartStdDev[CHRM_NUM];
-		//CHRMs D87-R96
-		int prevalentCHRMsMonthsSinceStartOrphans[CHRM_NUM][CHRM_ORPHANS_AGE_CAT_NUM];
-		//CHRMs F99
-		int incidentCHRMsMonthsSincePreviousOrphans;
-		//CHRMs X31-AK37
+		//Last index is whether they have HIV
+		double prevalenceBaseline[31][2][GENDER_NUM][2];
+		double prevalenceTerms[31][SPLINE_REGRESSION_NUM_KNOTS][GENDER_NUM][2];
+
+		//CHRMs AY60-AZ60
+		// TODO update months since start array size if more prevalent CHRMs are allowed
+		double prevalentCHRMsMonthsSinceStartMean[5];
+		double prevalentCHRMsMonthsSinceStartStdDev[5];
+		
+		double incidenceNoHistBaseTerms[CHRM_NUM][CHRM_HIV_NUM_STATES][GENDER_NUM][2];
+		double incidenceBetaTerms[CHRM_NUM][SPLINE_REGRESSION_NUM_KNOTS][CHRM_HIV_NUM_STATES][GENDER_NUM];
+		
+		//indices: chrm type, history group, HIV state, gender, base terms
+		double incidenceHistBaseTerms[CHRM_NUM][CHRM_HISTORY_NUM_GROUPS][CHRM_HIV_NUM_STATES][GENDER_NUM][2];
+		//indices: chrm type, knot terms, history group, HIV state, gender
+		double incidenceAlphaTerms[CHRM_NUM][SPLINE_REGRESSION_NUM_KNOTS][CHRM_HISTORY_NUM_GROUPS][CHRM_HIV_NUM_STATES][GENDER_NUM];
+		
+		// indices: base terms, chrm type, stage, gender, hiv
+		double mortalityBaseTerms[2][CHRM_NUM][CHRM_TIME_PER_NUM][GENDER_NUM][2];
+		// indices: knot terms, chrm type, stage, gender, hiv
+		double mortalityBetaTerms[SPLINE_REGRESSION_NUM_KNOTS][CHRM_NUM][CHRM_TIME_PER_NUM][GENDER_NUM][2];
+		
 		double probIncidentCHRMsHIVneg[CHRM_NUM][GENDER_NUM][CHRM_AGE_CAT_NUM];
 		double probIncidentCHRMs[CHRM_NUM][CD4_NUM_STRATA][GENDER_NUM][CHRM_AGE_CAT_NUM];
 		//CHRMs X42-AC42
 		double probIncidentCHRMsOnARTMult[CHRM_NUM][CD4_NUM_STRATA];
 		//CHRMs AG42-AK42
 		double probIncidentCHRMsRiskFactorLogit[CHRM_NUM][RISK_FACT_NUM];
-		//CHRMs D50-M59
-		double probIncidentCHRMsPriorHistoryLogit[CHRM_NUM][CHRM_NUM];
-		//CHRMs X62-AK86
-		double probDeathCHRMsHIVneg[CHRM_NUM][CHRM_TIME_PER_NUM][GENDER_NUM][CHRM_AGE_CAT_NUM];
-		double probDeathCHRMs[CHRM_NUM][CHRM_TIME_PER_NUM][CD4_NUM_STRATA][GENDER_NUM][CHRM_AGE_CAT_NUM];
 		//CHRMs X93-AK95
 		double costCHRMs[CHRM_NUM][CHRM_TIME_PER_NUM][GENDER_NUM][CHRM_AGE_CAT_NUM];
 		//CHRMs X99
@@ -1177,8 +1216,12 @@ public:
 		double QOLModCHRMs[CHRM_NUM][CHRM_TIME_PER_NUM][GENDER_NUM][CHRM_AGE_CAT_NUM];
 		//CHRMs X112
 		double QOLModDeathCHRMs[CHRM_NUM];
-		//CHRMs C71-C79
+		double QOLModDeathCHRM;
+		//CHRMs AF232-AF240
 		double QOLModMultipleCHRMs[CHRM_NUM-1];
+		double knotCubes[1212][SPLINE_REGRESSION_NUM_KNOTS];
+		map<int, double *> prevalenceDistributions[GENDER_NUM][2];
+		bool calculatedPrevalenceDist[1212][GENDER_NUM][2];
 	};
 
 	/* CostInputs class contains inputs from the Cost tab,
@@ -1387,7 +1430,7 @@ public:
 		double probPulmonaryOnRelapseHIVNeg;
 		double probPulmonaryOnRelapseHIVPos[CD4_NUM_STRATA];
 
-		//TB T66-T72
+		//TB T68-T74
 		double probSputumHiOnRelapsePulmHIVNeg;
 		double probSputumHiOnRelapsePulmHIVPos[CD4_NUM_STRATA];
 
@@ -1509,17 +1552,16 @@ public:
 		double TBDiagnosticsInitIntervalProb;
 		int TBDiagnosticsInitInterval[TB_DIAG_INIT_POLICY_INTV_NUM];
 		int TBDiagnosticsInitIntervalBounds[TB_DIAG_INIT_POLICY_INTV_NUM-1];
-		int TBDiagnosticsInitMinMthsPostTreat;
 
-		//TBDiag C19-E22
+		//TBDiag C17-E20
 		int TBDiagnosticsTestOrder[2][TB_DIAG_TEST_ORDER_NUM];
 		bool TBDiagnosticsTestOrderDST[2][TB_DIAG_TEST_ORDER_NUM];
 
-		//TBDiag C82-H83
+		//TBDiag C80-H81
 		double TBDiagnosticsInitInTreatmentHIVNeg[TB_NUM_STATES];
 		double TBDiagnosticsInitInTreatmentHIVPos[TB_NUM_STATES];
 
-		//TBDiag F27-K37
+		//TBDiag A24-K35
 		bool TBDiagnosticSequenceMatrix2Tests[TB_DIAG_STATUS_NUM];
 		bool TBDiagnosticSequenceMatrix3Tests[TB_DIAG_STATUS_NUM][TB_DIAG_STATUS_NUM];
 		bool TBDiagnosticSequenceMatrix4Tests[TB_DIAG_STATUS_NUM][TB_DIAG_STATUS_NUM][TB_DIAG_STATUS_NUM];
@@ -1551,6 +1593,8 @@ public:
 		int TBTreatmentMaxRepeats[TB_NUM_TREATMENTS];
 		double TBTreatmentProbResistAfterFail[TB_NUM_TREATMENTS];
 		double TBTreatmentProbResistAfterDefault[TB_NUM_TREATMENTS];
+		double monthsToTreatmentMean;
+		double monthsToTreatmentStdDev;
 		double probEmpiricWithObservedHistMDR;
 		double probEmpiricWithObservedHistXDR;
 		int empiricTreatmentNum[TB_NUM_STRAINS];
@@ -2299,6 +2343,18 @@ public:
 		cohortInputs.updateDynamicTransmInc = false;
 	}
 
+	inline void updateKnotCubes(int ageIndex, int knotIndex, double cubedValue){
+		chrmsInputs.knotCubes[ageIndex][knotIndex] = cubedValue;
+	}
+
+	inline void updatePrevalenceDistributions(GENDER_TYPE gender, int hivIndex, int ageIndex, double *probs){
+		chrmsInputs.prevalenceDistributions[gender][hivIndex][ageIndex] = new double[CHRM_PREVAL_NUM_STATES];
+		for(int i = 0; i < CHRM_PREVAL_NUM_STATES; ++i){
+			chrmsInputs.prevalenceDistributions[gender][hivIndex][ageIndex][i] = probs[i];
+		}
+		
+		chrmsInputs.calculatedPrevalenceDist[ageIndex][gender][hivIndex] = true;
+	}
 
 	/* public accessor functions that return const pointers to the input data classes */
 	const RunSpecsInputs *getRunSpecsInputs();

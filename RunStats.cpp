@@ -9,8 +9,6 @@ RunStats::RunStats(string runName, SimContext *simContext) {
 	statsFileName = runName;
 	statsFileName.append(CepacUtil::FILE_EXTENSION_FOR_OUTPUT);
 
-	orphanFileName = runName;
-	orphanFileName.append(CepacUtil::FILE_EXTENSION_FOR_ORPHAN_OUTPUT);
 	this->simContext = simContext;
 
 	initRunStats(false);
@@ -22,13 +20,13 @@ RunStats::~RunStats(void) {
 		TimeSummary *summary = *s;
 		delete summary;
 	}
-	for (vector<OrphanStats *>::iterator s = orphanStats.begin(); s != orphanStats.end(); s++) {
-		OrphanStats *summary = *s;
-		delete summary;
+	for (vector<DiscountFactor *>::iterator d = discountFactors.begin(); d != discountFactors.end(); d++) {
+		DiscountFactor *discFactor = *d;
+		delete discFactor;
 	}
 	timeSummaries.clear();
-	orphanStats.clear();
 	patients.clear();
+	discountFactors.clear();
 } /* end Destructor */
 
 
@@ -39,6 +37,9 @@ RunStats::~RunStats(void) {
 void RunStats::initRunStats(bool isDynamic) {
 	/** Clear the vectors for patient and time summaries */
 		patients.clear();
+		discountFactors.clear();
+		initDiscountFactor();
+
 		if (!isDynamic)
 			timeSummaries.clear();
 		else{
@@ -47,7 +48,6 @@ void RunStats::initRunStats(bool isDynamic) {
 				initTimeSummary(summary, isDynamic);
 			}
 		}
-		orphanStats.clear();
 
 		/** Initialize the statistics subclasses */
 		initPopulationSummary();
@@ -66,6 +66,9 @@ void RunStats::initRunStats(bool isDynamic) {
 }; /* end initRunStats */
 
 
+void RunStats::logRandomSeed(long seed){
+	popSummary.randSeed = seed; 
+}; /* end logRandomSeed */
 
 /** \brief finalizeStats calculate all aggregate statistics and values to be outputted
  *
@@ -120,8 +123,7 @@ void RunStats::finalizeStats() {
  * - RunStats::writeLTFUStats();
  * - RunStats::writeProphStats();
  * - RunStats::writeARTStats();
- * - RunStats::writeTimeSummaries();
-* - RunStats::writeOrphanStats();*/
+ * - RunStats::writeTimeSummaries();*/
 void RunStats::writeStatsFile() {
 	CepacUtil::changeDirectoryToResults();
 	statsFile = CepacUtil::openFile(statsFileName.c_str(), "w");
@@ -151,27 +153,11 @@ void RunStats::writeStatsFile() {
 	writeTimeSummaries();
 
 	CepacUtil::closeFile(statsFile);
-
-	/** write orphans file if required */
-	if(simContext->getCHRMsInputs()->enableOrphans && simContext->getCHRMsInputs()->showOrphansOutput){
-		CepacUtil::changeDirectoryToResults();
-		orphanFile = CepacUtil::openFile(orphanFileName.c_str(), "w");
-		if (orphanFile == NULL) {
-			orphanFileName.append("-tmp");
-			orphanFile = CepacUtil::openFile(orphanFileName.c_str(), "w");
-			if (orphanFile == NULL) {
-				string errorString = "   ERROR - Could not write orphan output or temporary stats file";
-				throw errorString;
-			}
-		}
-
-		writeOrphanStats();
-		CepacUtil::closeFile(orphanFile);
-	}
 } /* end writeStatsFile */
 
 /** \brief initPopulationSummary initializes the PopulationSummary object */
 void RunStats::initPopulationSummary() {
+	popSummary.randSeed = 0;
 	popSummary.numCohorts = 0;
 	popSummary.numCohortsHIVPositive = 0;
 	popSummary.costsSum = 0;
@@ -499,19 +485,29 @@ void RunStats::initCHRMsStats() {
 		chrmsStats.numIncidentCHRM[i] = 0;
 		chrmsStats.numHIVNegWithIncidentCHRMs = 0;
 		chrmsStats.numIncidentCHRMHIVneg[i] = 0;
-		chrmsStats.numDeathsCHRM[i] = 0;
+	}
+	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+		for (int j = 0; j < SimContext::CHRM_TIME_PER_NUM; j++) {
+			chrmsStats.numInCHRMStageAtEntry[i][j] = 0;
+			chrmsStats.numInCHRMStageAtDeath[i][j] = 0;
+			for (int k = 0; k < SimContext::DTH_NUM_CAUSES; k++) {
+				chrmsStats.numDeathsTypeCHRMStage[k][i][j] = 0;
+			}
+		}
 	}
 	for (int i = 0; i < SimContext::CD4_NUM_STRATA; i++) {
 		chrmsStats.numPrevalentCD4[i] = 0;
 		chrmsStats.numIncidentCD4[i] = 0;
-		chrmsStats.numDeathsCD4[i] = 0;
+		chrmsStats.numDeathsCHRMCD4[i] = 0;
 	}
 	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
 		for (int j = 0; j < SimContext::CD4_NUM_STRATA; j++) {
 			chrmsStats.numPrevalentCHRMCD4[i][j] = 0;
 			chrmsStats.numIncidentCHRMCD4[i][j] = 0;
-			chrmsStats.numDeathsCHRMCD4[i][j] = 0;
 		}
+	}
+	for (int i = 0; i < SimContext::CHRM_PREVAL_NUM_STATES; ++i){
+		chrmsStats.numWithCHRMPrevalenceGroup[i] = 0;
 	}
 } /* end initCHRMsStats */
 
@@ -592,7 +588,7 @@ void RunStats::initDeathStats() {
             deathStats.numDeathsTypeAge[i][j] = 0;
         }
 	}
-
+		
 	for (int i = 0; i < SimContext::CD4_NUM_STRATA; i++) {
 		deathStats.numDeathsCD4[i] = 0;
 		for (int j = 0; j < SimContext::DTH_NUM_CAUSES; j++) {
@@ -658,6 +654,10 @@ void RunStats::initOverallSurvival() {
 	for (int i=0;i<SimContext::CHRM_NUM;i++){
 		overallSurvival.LMsCHRMHistoryCHRMsHIVPos[i] = 0;
 		overallSurvival.LMsCHRMHistoryCHRMsHIVNeg[i] = 0;
+		for(int j = 0; j < SimContext::CHRM_TIME_PER_NUM; j++){
+			overallSurvival.LMsInCHRMStage[i][j] = 0;
+			overallSurvival.QALMsInCHRMStage[i][j] = 0;
+		}
 	}
 	overallSurvival.LMsHIVPositive = 0;
 	overallSurvival.QALMsHIVPositive = 0;
@@ -1134,6 +1134,29 @@ void RunStats::initARTStats() {
 	}
 } /* end initARTStats */
 
+/** \brief initDiscountFactor initializes the discountFactors object */
+void RunStats::initDiscountFactor() {
+	DiscountFactor *discFactor = new DiscountFactor();
+	discFactor->discountFactor = 1.0;
+	for(int i = 0; i < SimContext::NUM_DISCOUNT_RATES; ++i){
+		discFactor->multDiscFactorCost[i] = 1.0;
+		discFactor->multDiscFactorBenefit[i] = 1.0;
+	}
+	discountFactors.push_back(discFactor);
+}
+
+void RunStats::addDiscountFactor(int timePeriod) {
+	assert(timePeriod == discountFactors.size());
+	DiscountFactor *newDiscFactor = new DiscountFactor();
+	DiscountFactor *lastDiscFactor = discountFactors[timePeriod-1];
+	newDiscFactor->discountFactor = lastDiscFactor->discountFactor * simContext->getRunSpecsInputs()->discountFactor;
+	for(int i = 0; i < SimContext::NUM_DISCOUNT_RATES; ++i){
+		newDiscFactor->multDiscFactorCost[i] = lastDiscFactor->multDiscFactorCost[i] * simContext->getRunSpecsInputs()->multDiscountRatesCost[i];
+		newDiscFactor->multDiscFactorBenefit[i] = lastDiscFactor->multDiscFactorBenefit[i] * simContext->getRunSpecsInputs()->multDiscountRatesBenefit[i];
+	}
+	discountFactors.push_back(newDiscFactor);
+}
+
 /** \brief initTimeSummary initializes the given TimeSummary object */
 void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 	// Initialize all the time summary values
@@ -1283,6 +1306,32 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 
 	for(int i=0;i<SimContext::CHRM_NUM;i++){
 		currTime->numAliveCHRM[i]=0;
+		currTime->costsCHRMs[i]=0;
+		for (int j = 0; j < SimContext::CHRM_TIME_PER_NUM; j++){
+			currTime->costsCHRMsByStage[i][j] = 0;
+		}
+	}
+	for(int i = 0; i < 2; i++){
+		for(int j = 0; j < 2; j++){
+			for(int k = 0; k < 2; k++){
+				for(int l = 0; l < 2; l++){
+					for( int m = 0; m < 2; m++){
+						for(int n = 0; n < 2; n++){
+							for(int o = 0; o < 2; o++){
+								for(int p = 0; p < SimContext::GENDER_NUM; p++){
+									currTime->numWithCHRMCombination[i][j][k][l][m][n][o][p] = 0;
+									currTime->numDeathsWithCHRMCombination[i][j][k][l][m][n][o][p] = 0;
+									for(int q = 0; q < SimContext::CHRM_COMB_AGE_CAT_NUM; q++){
+										currTime->numWithCHRMCombinationAge[i][j][k][l][m][n][o][p][q] = 0;
+										currTime->numDeathsWithCHRMCombinationAge[i][j][k][l][m][n][o][p][q] = 0;
+									}
+								}
+							}	
+						}
+					}
+				}
+			}
+		}
 	}
 
 	for (int j=0;j<SimContext::CHRM_AGE_CAT_NUM;j++){
@@ -1583,6 +1632,10 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 		for(int j=0;j<SimContext::CD4_NUM_STRATA;j++){
 			currTime->numCHRMsCD4[i][j]=0;
 		}
+		for(int j = 0; j < SimContext::CHRM_TIME_PER_NUM; j++){
+			currTime->numCHRMsByStage[i][j] = 0;
+			currTime->numDeathsWithCHRMsCHRMStage[i][j] = 0;
+		}
 	}
 	currTime->numDeathsWithoutCHRMs=0;
 	for (int i = 0; i < SimContext::DTH_NUM_CAUSES; i++) {
@@ -1590,6 +1643,9 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 		currTime->numDeathsWithoutCHRMsType[i]=0;
 		for(int j=0;j<SimContext::CHRM_NUM;j++){
 			currTime->numDeathsWithCHRMsTypeCHRM[i][j]=0;
+			for(int k = 0; k < SimContext::CHRM_TIME_PER_NUM; k++){
+				currTime->numDeathsWithCHRMsTypeCHRMStage[i][j][k] = 0;
+			}
 		}
 		for (int j = 0; j < SimContext::HIV_CARE_NUM; j++)
 			currTime->numDeathsTypeCare[i][j]=0;
@@ -1664,9 +1720,7 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 	currTime->numInCarePreART = 0;
 	currTime->numStartingPreART = 0;
 	currTime->numStartingPostART = 0;
-	for (int i=0;i<SimContext::CHRM_NUM;i++){
-		currTime->costsCHRMs[i]=0;
-	}
+
 	currTime->numLostToFollowUpPreART = 0;
 	currTime->numLostToFollowUpPostART = 0;
 	currTime->numStartingLostToFollowUpPreART = 0;
@@ -1679,16 +1733,6 @@ void RunStats::initTimeSummary(TimeSummary *currTime, bool isDynamic) {
 	currTime->numDeathsHIVPosHadClinicVisit = 0;
 	currTime->numDeathsUninfected = 0;
 } /* end initTimeSummary */
-
-/** \brief initOrphanStats initializes the orphanStats object */
-void RunStats::initOrphanStats(OrphanStats *currTime) {
-	// Initialize all the Orphan Stats values
-	currTime->timePeriod = 0;
-	currTime->numOrphans = 0;
-	for (int i = 0; i < SimContext::CHRM_ORPHANS_OUTPUT_AGE_CAT_NUM; i++){
-		currTime->numOrphansAge[i] = 0;
-	}
-} /* end initOrphanStats */
 
 /** \brief finalizePopulationSummary calculates aggregate statistics for the PopulationSummary object */
 void RunStats::finalizePopulationSummary() {
@@ -1963,14 +2007,13 @@ void RunStats::finalizeInitialDistributions() {
 
 /** \brief finalizeCHRMsStats calculates aggregate statistics for the CHRMsStats object */
 void RunStats::finalizeCHRMsStats() {
-	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+	//Only the first 5 CHRMs can be prevalent; the others are in the table for consistency of display only
+	for (int i = 0; i < 5; i++) {
 		for (int j = 0; j < SimContext::CD4_NUM_STRATA; j++) {
 			chrmsStats.numPrevalentCHRM[i] +=  chrmsStats.numPrevalentCHRMCD4[i][j];
 			chrmsStats.numPrevalentCD4[j] +=  chrmsStats.numPrevalentCHRMCD4[i][j];
 			chrmsStats.numIncidentCHRM[i] +=  chrmsStats.numIncidentCHRMCD4[i][j];
 			chrmsStats.numIncidentCD4[j] +=  chrmsStats.numIncidentCHRMCD4[i][j];
-			chrmsStats.numDeathsCHRM[i] +=  chrmsStats.numDeathsCHRMCD4[i][j];
-			chrmsStats.numDeathsCD4[j] +=  chrmsStats.numDeathsCHRMCD4[i][j];
 		}
 		chrmsStats.numHIVNegWithPrevalentCHRMs += chrmsStats.numPrevalentCHRMHIVNeg[i];
 		chrmsStats.numHIVNegWithIncidentCHRMs += chrmsStats.numIncidentCHRMHIVneg[i];
@@ -2510,14 +2553,16 @@ void RunStats::writePopulationSummary() {
 
 	// Print out the section header
 	fprintf(statsFile, "POPULATION SUMMARY MEASURES (run completed %s,", popSummary.runDate.c_str() );
-	fprintf(statsFile, "%s)\n[Program version %s, build %s]", popSummary.runTime.c_str(),
+	fprintf(statsFile, "%s)\t\t\t\t\t\t\tInitial Seed\t%lu\n[Program version %s, build %s]", popSummary.runTime.c_str(), popSummary.randSeed,
 		CepacUtil::CEPAC_VERSION_STRING, CepacUtil::CEPAC_EXECUTABLE_COMPILED_DATE);
+
+
 
 	//Print out costs and LMs for multiple discount factors
 	if (simContext->getRunSpecsInputs()->enableMultipleDiscountRates){
 		for (i = 0; i < simContext->NUM_DISCOUNT_RATES; i++){
-			double annualRateCost = pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[i],12.0)-1;
-			double annualRateBenefit = pow(simContext->getRunSpecsInputs()->multDiscountRatesBenefit[i],12.0)-1;
+			double annualRateCost = pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[i],-12.0)-1;
+			double annualRateBenefit = pow(simContext->getRunSpecsInputs()->multDiscountRatesBenefit[i],-12.0)-1;
 
 			fprintf(statsFile,"\n\tOutcome/Measure \tDiscount Rate \tAverage \tStd Dev");
 			fprintf(statsFile,"\n\tCosts \t%1.2lf \t%1.2lf \t%1.2lf",
@@ -2611,6 +2656,8 @@ void RunStats::writeHIVScreening() {
 	fprintf(statsFile, "\n\t\tFalse Positive\tFalse Positive Linked");
 	fprintf(statsFile, "\n\tLife Months\t%1.0lf\t%1.0lf", hivScreening.LMsFalsePositive, hivScreening.LMsFalsePositiveLinked);
 	
+	
+
 	fprintf(statsFile, "\n\t");
 	for (i = 0; i < SimContext::HIV_EXT_INF_NUM; ++i)
 		fprintf(statsFile, "\t%s", SimContext::HIV_EXT_INF_STRS[(i+1)%SimContext::HIV_EXT_INF_NUM ]);
@@ -3070,6 +3117,28 @@ void RunStats::writeCHRMsStats() {
 	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
 		fprintf(statsFile, "\t%1lu", chrmsStats.numPatientsWithCHRM[i]);
 	}
+	fprintf(statsFile, "\n\tLife Mths in CHRM Stage\n\t");
+	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+		fprintf(statsFile, "\t%s", SimContext::CHRM_STRS[i]);
+	}
+	// Outputting these here instead of in the Overall Survival section to make it easier for people to do calculations such as averages
+	for (int j = 0; j < SimContext::CHRM_TIME_PER_NUM; j++) {
+		fprintf(statsFile, "\n\tStage %d", j+1);
+		for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+			fprintf(statsFile, "\t%1.0lf", overallSurvival.LMsInCHRMStage[i][j]);
+		}	
+	}
+	fprintf(statsFile, "\n\tQuality-Adjusted Life Mths in CHRM Stage\n\t");
+	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+		fprintf(statsFile, "\t%s", SimContext::CHRM_STRS[i]);
+	}
+	// Outputting these here instead of in the Overall Survival section to make it easier for people to do calculations such as averages
+	for (int j = 0; j < SimContext::CHRM_TIME_PER_NUM; j++) {
+		fprintf(statsFile, "\n\tStage %d", j+1);
+		for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+			fprintf(statsFile, "\t%1.0lf", overallSurvival.QALMsInCHRMStage[i][j]);
+		}	
+	}
 	fprintf(statsFile, "\n\tAvg Mths with CHRM\n\t");
 	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
 		fprintf(statsFile, "\t%s", SimContext::CHRM_STRS[i]);
@@ -3082,6 +3151,27 @@ void RunStats::writeCHRMsStats() {
 	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
 		fprintf(statsFile, "\t%1.0lf", chrmsStats.numPatientsWithCHRMHIVNeg[i]==0?0:overallSurvival.LMsCHRMHistoryCHRMsHIVNeg[i]/chrmsStats.numPatientsWithCHRMHIVNeg[i]);
 	}	
+
+	fprintf(statsFile, "\n\tPatients with Prevalent CHRMs");
+	fprintf(statsFile, "\n\t\tNo CHRMs");
+	for (int i = 1; i < SimContext::CHRM_PREVAL_NUM_STATES; ++i) {
+		fprintf(statsFile, "\tGroup %d", i);
+	}
+	fprintf(statsFile, "\n\tCHRM Prevalence Group at Model Entry");
+	for (int i = 0; i < SimContext::CHRM_PREVAL_NUM_STATES; ++i) {
+		fprintf(statsFile, "\t%1lu", chrmsStats.numWithCHRMPrevalenceGroup[i]);
+	}
+	fprintf(statsFile, "\n\tCHRM Stage at Model Entry");
+	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+		fprintf(statsFile, "\t%s", SimContext::CHRM_STRS[i]);
+	}
+	for (int j = 0; j < SimContext::CHRM_TIME_PER_NUM; j++) {
+		fprintf(statsFile, "\n\tStage %d", j+1);
+		for (int i = 0; i < SimContext::CHRM_NUM; i++) {
+			fprintf(statsFile, "\t%1lu", chrmsStats.numInCHRMStageAtEntry[i][j]);
+		}	
+	}
+
 	fprintf(statsFile, "\n\tHIV+ Patients");
 	fprintf(statsFile, "\n\tPrevalent");
 	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
@@ -3117,21 +3207,10 @@ void RunStats::writeCHRMsStats() {
 		fprintf(statsFile, "\t%ld", chrmsStats.numIncidentCHRM[i]);
 	}
 
-	fprintf(statsFile, "\n\tDeaths");
-	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
-		fprintf(statsFile, "\t%s", SimContext::CHRM_STRS[i]);
-	}
-	fprintf(statsFile, "\tTotal");
-	for (int j = SimContext::CD4_NUM_STRATA - 1; j >= 0; j--) {
-		fprintf(statsFile, "\n\t%s", SimContext::CD4_STRATA_STRS[j]);
-		for (int i = 0; i < SimContext::CHRM_NUM; i++) {
-			fprintf(statsFile, "\t%ld", chrmsStats.numDeathsCHRMCD4[i][j]);
-		}
-		fprintf(statsFile, "\t%ld", chrmsStats.numDeathsCD4[j]);
-	}
-	fprintf(statsFile, "\n\tTotal");
-	for (int i = 0; i < SimContext::CHRM_NUM; i++) {
-		fprintf(statsFile, "\t%ld", chrmsStats.numDeathsCHRM[i]);
+	fprintf(statsFile, "\n\tDeaths from CHRMs by CD4");
+	for (int i = SimContext::CD4_NUM_STRATA - 1; i >= 0; i--) {
+		fprintf(statsFile, "\n\t%s", SimContext::CD4_STRATA_STRS[i]);
+		fprintf(statsFile, "\t%ld", chrmsStats.numDeathsCHRMCD4[i]);
 	}
 	fprintf(statsFile, "\n\tHIV- Patients");
 	fprintf(statsFile, "\n\t");
@@ -3149,6 +3228,23 @@ void RunStats::writeCHRMsStats() {
 		fprintf(statsFile, "\t%1lu", chrmsStats.numIncidentCHRMHIVneg[i]);
 	}	
 	fprintf(statsFile, "\t%1lu", chrmsStats.numHIVNegWithIncidentCHRMs);
+	fprintf(statsFile, "\n\tDeaths in Patients with CHRMs");
+	// Deaths by CHRM status and stage
+	for(int i = 0; i < SimContext::CHRM_NUM; i++){
+		fprintf(statsFile,"\n\t%s",SimContext::CHRM_STRS[i]);
+		fprintf(statsFile,"\n\tDth Stage and Cause Distrib");
+		for (int j = 0; j < SimContext::DTH_NUM_CAUSES; ++j ){
+			fprintf(statsFile," \t%s", SimContext::DTH_CAUSES_STRS[j]);
+		}	
+		fprintf(statsFile," \tTotal");
+		for(int k = 0; k < SimContext::CHRM_TIME_PER_NUM; k++){
+			fprintf(statsFile,"\n\tStage %d", k+1);
+			for (int j = 0; j < SimContext::DTH_NUM_CAUSES; ++j ){
+				fprintf(statsFile," \t%1lu", chrmsStats.numDeathsTypeCHRMStage[j][i][k]);
+			}	
+			fprintf(statsFile, "\t%1lu", chrmsStats.numInCHRMStageAtDeath[i][k]);
+		}
+	}	
 } /* end writeCHRMsStats */
 
 /** \brief writeOIStats outputs the OIStats statistics to the stats file */
@@ -3503,7 +3599,7 @@ void RunStats::writeOverallCosts() {
 	if (simContext->getRunSpecsInputs()->enableMultipleDiscountRates){
 		fprintf(statsFile,"\n\t\tDiscount Rate\tCost");
 		for (i = 0; i < simContext->NUM_DISCOUNT_RATES; i++){
-			double annualRateCost = pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[i],12.0)-1;
+			double annualRateCost = pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[i],-12.0)-1;
 			fprintf(statsFile,"\n\tOverall Discounted Cost\t%1.2lf\t%1.0lf",
 				annualRateCost, popSummary.multDiscCostsSum[i]);
 		}
@@ -3579,7 +3675,7 @@ void RunStats::writeOverallCosts() {
 		fprintf(statsFile,"\tTotal");
 		for (j = 0; j < simContext->NUM_DISCOUNT_RATES; j++){
 		    fprintf(statsFile,"\n\tDirect ART Costs:");
-		    fprintf(statsFile,"\t%1.2lf", pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],12.0)-1);
+		    fprintf(statsFile,"\t%1.2lf", pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],-12.0)-1);
 			for (i = 0; i < SimContext::ART_NUM_LINES; ++i) {
 			    fprintf(statsFile," \t%1.0lf", overallCosts.directCostsARTLineMultDisc[i][j]);
 			}
@@ -3588,7 +3684,7 @@ void RunStats::writeOverallCosts() {
 
 		for (j = 0; j < simContext->NUM_DISCOUNT_RATES; j++){
 		    fprintf(statsFile,"\n\tInit ART Costs:");
-		    fprintf(statsFile,"\t%1.2lf", pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],12.0)-1);
+		    fprintf(statsFile,"\t%1.2lf", pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],-12.0)-1);
 			for (i = 0; i < SimContext::ART_NUM_LINES; ++i) {
 			    fprintf(statsFile," \t%1.0lf", overallCosts.costsARTInitLineMultDisc[i][j]);
 			}
@@ -3597,7 +3693,7 @@ void RunStats::writeOverallCosts() {
 
 		for (j = 0; j < simContext->NUM_DISCOUNT_RATES; j++){
 		    fprintf(statsFile,"\n\tMonthly ART Costs:");
-		    fprintf(statsFile,"\t%1.2lf", pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],12.0)-1);
+		    fprintf(statsFile,"\t%1.2lf", pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],-12.0)-1);
 			for (i = 0; i < SimContext::ART_NUM_LINES; ++i) {
 			    fprintf(statsFile," \t%1.0lf", overallCosts.costsARTMonthlyLineMultDisc[i][j]);
 			}
@@ -3633,7 +3729,7 @@ void RunStats::writeOverallCosts() {
 		fprintf(statsFile,"\n\t\tDiscountFactor\tCD4 Tests \tHVL Tests");
 		for (j = 0; j < simContext->NUM_DISCOUNT_RATES; j++){
 		    fprintf(statsFile,"\n\tTesting Costs:\t%1.2lf\t%1.0lf \t%1.0lf",
-		    		pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],12.0)-1,overallCosts.costsCD4TestingMultDisc[j], overallCosts.costsHVLTestingMultDisc[j]);
+		    		pow(simContext->getRunSpecsInputs()->multDiscountRatesCost[j],-12.0)-1,overallCosts.costsCD4TestingMultDisc[j], overallCosts.costsHVLTestingMultDisc[j]);
 		}
 	}
 	else{
@@ -4185,7 +4281,7 @@ void RunStats::writeARTStats() {
 			runSpecs->monthRecordARTEfficacy[0], runSpecs->monthRecordARTEfficacy[0],
 			runSpecs->monthRecordARTEfficacy[1], runSpecs->monthRecordARTEfficacy[1],
 			runSpecs->monthRecordARTEfficacy[2], runSpecs->monthRecordARTEfficacy[2]);
-		fprintf(statsFile, "\n\tNumber Patients: \t%1u \t%1u \t%1u \t%1u \t%1u \t%1u",
+		fprintf(statsFile, "\n\tNumber Patients: \t%1lu \t%1lu \t%1lu \t%1lu \t%1lu \t%1lu",
 			artStats.numOnARTAtMonth[j][0], artStats.numSuppressedAtMonth[j][0],
 			artStats.numOnARTAtMonth[j][1], artStats.numSuppressedAtMonth[j][1],
 			artStats.numOnARTAtMonth[j][2], artStats.numSuppressedAtMonth[j][2]);
@@ -4493,6 +4589,83 @@ void RunStats::writeTimeSummaries() {
 		} // end peds outputs
 
 		if (simContext->getCHRMsInputs()->showCHRMsOutput){
+			fprintf(statsFile, "\n\n\tNumber Alive with Combinations of 7 CHRMs");
+			fprintf(statsFile, "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tMale");
+			fprintf(statsFile, "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tFemale");
+			fprintf(statsFile, "\n\t\t\t\t\t\t\t\tTotal");
+			for(int i = 0; i < SimContext::GENDER_NUM; i++){
+				fprintf(statsFile, "\tTotal %s\tAge < 20\tAge 20-24\tAge 25-29\tAge 30-34\tAge 35-39\tAge 40-44\tAge 45-49\tAge 50-54\tAge 54-59\tAge 60-64\tAge 65-69\tAge 70-74\tAge 75-79\tAge 80+", SimContext::GENDER_STRS[i]);
+			}
+			
+			for(int i = 1; i >= 0; i--){
+				for( j = 1; j >= 0; j--){
+					for(int k = 1; k >= 0; k--){
+						for(int l = 1; l >= 0; l--){
+							for( int m = 1; m >= 0; m--){
+								for(int n = 1; n >= 0; n--){
+									for(int o = 1; o >= 0; o--){
+										fprintf(statsFile, "\n\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
+										i?SimContext::CHRM_STRS[0]:"*",
+										j?SimContext::CHRM_STRS[1]:"*",
+										k?SimContext::CHRM_STRS[2]:"*",
+										l?SimContext::CHRM_STRS[3]:"*",
+										m?SimContext::CHRM_STRS[4]:"*", 
+										n?SimContext::CHRM_STRS[5]:"*",
+										o?SimContext::CHRM_STRS[6]:"*");
+										fprintf(statsFile, "\t%lu",currTime->numWithCHRMCombination[i][j][k][l][m][n][o][SimContext::GENDER_MALE]+currTime->numWithCHRMCombination[i][j][k][l][m][n][o][SimContext::GENDER_FEMALE]);
+										for(int p = 0; p < SimContext::GENDER_NUM; p++){
+											fprintf(statsFile, "\t%lu",currTime->numWithCHRMCombination[i][j][k][l][m][n][o][p]);
+											for(int q = 0; q < SimContext::CHRM_COMB_AGE_CAT_NUM; q++){
+												fprintf(statsFile, "\t%lu",currTime->numWithCHRMCombinationAge[i][j][k][l][m][n][o][p][q]);
+											
+											}	
+										}
+									}	
+								}
+							}
+						}
+					}
+				}
+			}
+			fprintf(statsFile, "\n\tNumber of Deaths with Combinations of 7 CHRMs");
+			fprintf(statsFile, "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tMale");
+			fprintf(statsFile, "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tFemale");
+			fprintf(statsFile, "\n\t\t\t\t\t\t\t\tTotal");
+			for(int i = 0; i < SimContext::GENDER_NUM; i++){
+				fprintf(statsFile, "\tTotal %s\tAge < 20\tAge 20-24\tAge 25-29\tAge 30-34\tAge 35-39\tAge 40-44\tAge 45-49\tAge 50-54\tAge 54-59\tAge 60-64\tAge 65-69\tAge 70-74\tAge 75-79\tAge 80+", SimContext::GENDER_STRS[i]);
+			}
+			
+			for(int i = 1; i >= 0; i--){
+				for( j = 1; j >= 0; j--){
+					for(int k = 1; k >= 0; k--){
+						for(int l = 1; l >= 0; l--){
+							for( int m = 1; m >= 0; m--){
+								for(int n = 1; n >= 0; n--){
+									for(int o = 1; o >= 0; o--){
+										fprintf(statsFile, "\n\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
+										i?SimContext::CHRM_STRS[0]:"*",
+										j?SimContext::CHRM_STRS[1]:"*",
+										k?SimContext::CHRM_STRS[2]:"*",
+										l?SimContext::CHRM_STRS[3]:"*",
+										m?SimContext::CHRM_STRS[4]:"*", 
+										n?SimContext::CHRM_STRS[5]:"*",
+										o?SimContext::CHRM_STRS[6]:"*");
+										fprintf(statsFile, "\t%lu",currTime->numDeathsWithCHRMCombination[i][j][k][l][m][n][o][SimContext::GENDER_MALE]+currTime->numDeathsWithCHRMCombination[i][j][k][l][m][n][o][SimContext::GENDER_FEMALE]);
+										for(int p = 0; p < SimContext::GENDER_NUM; p++){
+											fprintf(statsFile, "\t%lu",currTime->numDeathsWithCHRMCombination[i][j][k][l][m][n][o][p]);
+											for(int q = 0; q < SimContext::CHRM_COMB_AGE_CAT_NUM; q++){
+												fprintf(statsFile, "\t%lu",currTime->numDeathsWithCHRMCombinationAge[i][j][k][l][m][n][o][p][q]);
+											
+											}	
+										}
+									}	
+								}
+							}
+						}
+					}
+				}
+			}
+
 			fprintf(statsFile,"\n\n\t\tDetected State\t\t\t\tAge");
 			for (j = 0; j < SimContext::CHRM_AGE_CAT_NUM; ++j)
 				fprintf(statsFile, "\t");
@@ -4502,31 +4675,20 @@ void RunStats::writeTimeSummaries() {
 			fprintf(statsFile,"CD4(HIV+)");
 			for (j = 0; j < SimContext::CD4_NUM_STRATA; ++j)
 				fprintf(statsFile, "\t");
+			fprintf(statsFile,"Stage");
 
-			fprintf(statsFile,"\n\t");
+			fprintf(statsFile,"\n\tCurrent CHRM Status");
 			for (j = 0; j < SimContext::HIV_ID_NUM; ++j)
 				fprintf(statsFile, "\t%s", SimContext::HIV_ID_STRS[j]);
 			fprintf(statsFile,"\tTotal");
 			for (j = 0; j < SimContext::CHRM_AGE_CAT_NUM; ++j)
-				fprintf(statsFile, "\t%s", SimContext::CHRM_AGE_CAT_STRS[j]);
+				fprintf(statsFile, "\tCHRMs Age Bucket %d", j+1);
 			for (j = 0; j < SimContext::GENDER_NUM; ++j)
 				fprintf(statsFile, "\t%s", SimContext::GENDER_STRS[j]);
 			for (j = 0; j < SimContext::CD4_NUM_STRATA; ++j)
 				fprintf(statsFile, "\t%s", SimContext::CD4_STRATA_STRS[j]);
-
-			fprintf(statsFile,"\n\t# Alive with CHRMs");
-			for (j = 0; j < SimContext::HIV_ID_NUM; ++j) {
-				fprintf(statsFile, "\t%1lu", currTime->numAliveWithCHRMsDetState[j]);
-			}
-			fprintf(statsFile, "\t%1lu", currTime->numAliveWithCHRMs);
-			for(j=0;j<SimContext::CHRM_AGE_CAT_NUM;j++){
-				fprintf(statsFile, "\t%1lu", currTime->numCHRMsAgeTotal[j]);
-			}
-			for(j=0;j<SimContext::GENDER_NUM;j++){
-				fprintf(statsFile, "\t%1lu", currTime->numCHRMsGenderTotal[j]);
-			}
-			for(j=0;j<SimContext::CD4_NUM_STRATA;j++){
-				fprintf(statsFile, "\t%1lu", currTime->numCHRMsCD4Total[j]);
+			for(j = 0; j < SimContext::CHRM_TIME_PER_NUM; j++){
+				fprintf(statsFile, "\tStage %d", j+1);
 			}
 
 			for(int i=0;i<SimContext::CHRM_NUM;i++){
@@ -4545,6 +4707,23 @@ void RunStats::writeTimeSummaries() {
 				for(int j=0;j<SimContext::CD4_NUM_STRATA;j++){
 					fprintf(statsFile, "\t%1lu", currTime->numCHRMsCD4[i][j]);
 				}
+				for(int j=0;j<SimContext::CHRM_TIME_PER_NUM;j++){
+					fprintf(statsFile, "\t%1lu", currTime->numCHRMsByStage[i][j]);
+				}	
+			}
+			fprintf(statsFile,"\n\t# Alive with CHRMs");
+			for (j = 0; j < SimContext::HIV_ID_NUM; ++j) {
+				fprintf(statsFile, "\t%1lu", currTime->numAliveWithCHRMsDetState[j]);
+			}
+			fprintf(statsFile, "\t%1lu", currTime->numAliveWithCHRMs);
+			for(j=0;j<SimContext::CHRM_AGE_CAT_NUM;j++){
+				fprintf(statsFile, "\t%1lu", currTime->numCHRMsAgeTotal[j]);
+			}
+			for(j=0;j<SimContext::GENDER_NUM;j++){
+				fprintf(statsFile, "\t%1lu", currTime->numCHRMsGenderTotal[j]);
+			}
+			for(j=0;j<SimContext::CD4_NUM_STRATA;j++){
+				fprintf(statsFile, "\t%1lu", currTime->numCHRMsCD4Total[j]);
 			}
 			fprintf(statsFile,"\n\t# Alive without CHRMs");
 			for (j = 0; j < SimContext::HIV_ID_NUM; ++j) {
@@ -4682,18 +4861,17 @@ void RunStats::writeTimeSummaries() {
 				fprintf(statsFile, "\n\t");
 				for ( k = 0; k < SimContext::HVL_NUM_STRATA; ++k )
 					fprintf(statsFile," \t%s", SimContext::HVL_STRATA_STRS[k]);
-				fprintf(statsFile,"\tTotal");
-				fprintf(statsFile,"\n\tPrimary Transmissions by True HVL");
-				for ( k = 0; k < SimContext::HVL_NUM_STRATA; ++k )
-					fprintf(statsFile," \t%1.3lf", currTime->numTransmissionsHVL[k]);
-				fprintf(statsFile," \t%1.3lf", currTime->numTransmissions);
-
-				fprintf(statsFile, "\n\t");
+				fprintf(statsFile,"\tTotal\t\t");
 				for (k = 0; k < SimContext::TRANSM_RISK_NUM; k++)
 					fprintf(statsFile, "\t%s", SimContext::TRANSM_RISK_STRS[k]);
-				fprintf(statsFile, "\n\tPrimary Transmissions by Risk");
+
+				fprintf(statsFile,"\n\tPrimary Transmissions by True HVL");
+				for ( k = 0; k < SimContext::HVL_NUM_STRATA; ++k )
+					fprintf(statsFile,"\t%1.3lf", currTime->numTransmissionsHVL[k]);
+				fprintf(statsFile,"\t%1.3lf", currTime->numTransmissions);
+				fprintf(statsFile,"\t\tPrimary Transmissions by Risk");
 				for (k = 0; k < SimContext::TRANSM_RISK_NUM; k++)
-					fprintf(statsFile," \t%1.3lf", currTime->numTransmissionsRisk[k]);
+					fprintf(statsFile,"\t%1.3lf", currTime->numTransmissionsRisk[k]);
 			}
 		} // end detailed CD4 and HVL outputs, ART toxicity outputs and transmission outputs if logging level is not SimContext::LONGIT_SUMM_MTH_BRF
 
@@ -5072,17 +5250,31 @@ void RunStats::writeTimeSummaries() {
 				for ( j = 0; j < SimContext::DTH_NUM_CAUSES; ++j )
 					fprintf(statsFile," \t%s", SimContext::DTH_CAUSES_STRS[j]);
 				fprintf(statsFile," \t%s","Total");
-				fprintf(statsFile,"\n\tNum Dths:");
+				for( k = 0; k < SimContext::CHRM_TIME_PER_NUM; k++){
+					fprintf(statsFile," \n\tStage %d", k+1);
+					for ( j = 0; j < SimContext::DTH_NUM_CAUSES; ++j ){
+						fprintf(statsFile," \t%1lu", currTime->numDeathsWithCHRMsTypeCHRMStage[j][i][k]);
+					}	
+					fprintf(statsFile," \t%1lu", currTime->numDeathsWithCHRMsCHRMStage[i][k]);
+				}
+				fprintf(statsFile,"\n\tTotal Dths w. %s:", SimContext::CHRM_STRS[i]);
 				for ( j = 0; j < SimContext::DTH_NUM_CAUSES; ++j )
 					fprintf(statsFile," \t%1lu", currTime->numDeathsWithCHRMsTypeCHRM[j][i]);
 				fprintf(statsFile," \t%1lu",currTime->numDeathsWithCHRMsCHRM[i]);
 			}	
-			fprintf(statsFile,"\n\t");
+			fprintf(statsFile,"\n\tCHRMs Costs:\n\t");
 			for (j = 0; j < SimContext::CHRM_NUM; ++j)
 				fprintf(statsFile, " \t%s",SimContext::CHRM_STRS[j]);
-			fprintf(statsFile,"\n\tCHRMs Costs:");
-			for (j = 0; j < SimContext::CHRM_NUM; ++j)
+			for(int i = 0; i < SimContext::CHRM_TIME_PER_NUM; i++){
+				fprintf(statsFile,"\n\tStage %d", i+1);
+				for (j = 0; j < SimContext::CHRM_NUM; ++j){
+					fprintf(statsFile," \t%1.0lf", currTime->costsCHRMsByStage[j][i]);
+				}	
+			}
+			fprintf(statsFile,"\n\tTotal");
+			for (j = 0; j < SimContext::CHRM_NUM; ++j){
 				fprintf(statsFile," \t%1.0lf", currTime->costsCHRMs[j]);
+			}
 		} //end if CHRMs outputs are enabled
 		
 		// output cost distribs 
@@ -5184,20 +5376,4 @@ void RunStats::writeTimeSummaries() {
 		fprintf(statsFile, "\n\tCumulative Total\t%1.2lf", currTime->cumulativeCohortCosts);
 	}
 } /* end writeTimeSummaries */
-
-/** \brief writeOrphanStats outputs the orphan statistics to the orphan output file */
-void RunStats::writeOrphanStats() {
-	int i, j, k;
-
-	for (vector<OrphanStats *>::iterator t = orphanStats.begin(); t != orphanStats.end(); t++) {
-		OrphanStats *currTime = *t;
-		fprintf(orphanFile,"\nORPHAN SUMMARY FOR MONTH %d", currTime->timePeriod);
-		fprintf(orphanFile,"\nOrphan Age (Years)\t# Incident Orphans");
-		for (i = 0; i < SimContext::CHRM_ORPHANS_OUTPUT_AGE_CAT_NUM; i++)
-			fprintf(orphanFile,"\n%d\t%d", i, currTime->numOrphansAge[i]);
-		fprintf(orphanFile,"\nTotal\t%d", currTime->numOrphans);
-	}
-
-
-} /* end writeOrphanStats */
 

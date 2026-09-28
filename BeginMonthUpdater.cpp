@@ -24,9 +24,15 @@ void BeginMonthUpdater::performInitialUpdates() {
 	initializePatient(patientNum, tracingEnabled);
 
 	//Reset seed for patient if using fixed seed
-	if (!simContext->getRunSpecsInputs()->randomSeedByTime)
-		CepacUtil::setFixedSeed(patient);
-
+	if (!simContext->getRunSpecsInputs()->randomSeedByTime){
+		if(simContext->getRunSpecsInputs()->fixedSeed == 0){
+			CepacUtil::setFixedSeed(patient);
+		}
+		else{
+			CepacUtil::setCustomFixedSeed(patient, simContext->getRunSpecsInputs()->fixedSeed);
+		}
+	}
+	
 	/** Determine the patients gender */
 	double randNum = CepacUtil::getRandomDouble(20010, patient);
 	SimContext::GENDER_TYPE gender = SimContext::GENDER_FEMALE;
@@ -36,6 +42,7 @@ void BeginMonthUpdater::performInitialUpdates() {
 	/** Determine the patients age */
 	int ageMonths;
     // Custom age input overrides pediatrics age input!
+	// TODO update bounds to use the same for upper/lower in macro and/or use getRandomDiscrete instead of max-min plus rounding? Is the rounding skewing it when upper and lower are not the same value?
     if (simContext->getCohortInputs()->useCustomAgeDist) {
         const int numStrata = SimContext::INIT_AGE_NUM_STRATA;
         const double *ageProbs = simContext->getCohortInputs()->ageProbs;
@@ -85,7 +92,7 @@ void BeginMonthUpdater::performInitialUpdates() {
 		ageMonths = -1;
 		while ((ageMonths < 0) || (ageMonths > 1200)){
         	ageMonths = (int) (CepacUtil::getRandomGaussian(ageMonthsMean, ageMonthsStdDev, 20020, patient) + 0.5);
-    	}
+    	}	
 	}
 
 	/** If we want the pre-assigned age and gender (i.e. transmission model), set that here */
@@ -222,21 +229,29 @@ void BeginMonthUpdater::performMonthlyUpdates() {
 		if(patient->getGeneralState()->tracingEnabled){
 			for (int i = 0; i < SimContext::CHRM_NUM; i++) {
 				if (patient->getDiseaseState()->hasTrueCHRMs[i]) {
-                    int stage = SimContext::NOT_APPL;
-                    for (int j = SimContext::CHRM_TIME_PER_NUM - 1; j >= 0; j--) {
-                        if (patient->getGeneralState()->monthNum >= patient->getDiseaseState()->monthOfCHRMsStageStart[i][j]) {
-                            stage = j+1;
-                            break;
-                        }
-                    }
-					tracer->printTrace(1, "  init prevalent CHRMs: %s (%d m old, stage %d)\n", SimContext::CHRM_STRS[i], patient->getGeneralState()->monthNum - patient->getDiseaseState()->monthOfCHRMsStageStart[i][0], stage);
+                    int stage = patient->getDiseaseState()->currCHRMStage[i];
+					tracer->printTrace(1, "  init prevalent CHRMs: %s (%d m old, stage %d)\n", SimContext::CHRM_STRS[i], patient->getGeneralState()->monthNum - patient->getDiseaseState()->monthCHRMFirstStarted[i], stage+1);
+				}
+				else{
+					for(int j = 0; j < SimContext::CHRM_HISTORY_NUM_GROUPS; ++j){
+						if(patient->getDiseaseState()->hasCHRMIncidHistOfInterest[i][j]){
+							tracer->printTrace(1, "  init prevalent history %d for %s incidence\n", j+1, SimContext::CHRM_STRS[i]);
+						}
+					}
+				}
+			}
+			if(patient->getDiseaseState()->numTrueCHRMs > 0){
+				for(int i = 0; i < SimContext::CHRM_HISTORY_NUM_GROUPS; ++i){
+					if(patient->getDiseaseState()->hasCHRMMortHistOfInterest[i]){
+						tracer->printTrace(1, "  init prevalent history %d for mortality\n", i+1);
+					}
 				}
 			}
 			for (int i = 0; i < SimContext::RISK_FACT_NUM; i++) {
 				if (patient->getGeneralState()->hasRiskFactor[i]) {
 					tracer->printTrace(1, "  init prevalent Risk Factors: %s\n", SimContext::RISK_FACT_STRS[i]);
 				}
-			}
+			}	
 
 			if (simContext->getTBInputs()->enableTB){
 				tracer->printTrace(1, "  TB Init State: %s;\n",

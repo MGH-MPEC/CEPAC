@@ -52,6 +52,8 @@ public:
 		string runSetName;
 		/** The name of the run corresponding to this summary */
 		string runName;
+		/** The random seed used */
+		long randSeed;
 		/** The date of the run */
 		string runDate;
 		/** The time the run finished */
@@ -580,10 +582,14 @@ public:
 		int numPatientsWithCHRMHIVNeg[SimContext::CHRM_NUM];
 		/** The number of HIV+ patients with prevalent CHRMs stratified by CHRM */
 		int numPrevalentCHRM[SimContext::CHRM_NUM];
+		/** CHRM stage at model entry for those with prevalent cases of each CHRM */
+		int numInCHRMStageAtEntry[SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
 		/** The number of HIV- patients with prevalent CHRMs stratified by CHRM */
 		int numPrevalentCHRMHIVNeg[SimContext::CHRM_NUM];
 		/** The total number of HIV-negative people that had a prevalent CHRM */
 		int numHIVNegWithPrevalentCHRMs;
+		/** The total number of people in each CHRM prevalence group (possible combinations of first 5 CHRMs) */
+		int numWithCHRMPrevalenceGroup[SimContext::CHRM_PREVAL_NUM_STATES];
 
 		/** The number of prevalent CHRMs stratified by CD4 */
 		int numPrevalentCD4[SimContext::CD4_NUM_STRATA];
@@ -599,13 +605,13 @@ public:
 		/** The number of incident CHRMs stratified by CD4 */
 		int numIncidentCD4[SimContext::CD4_NUM_STRATA];
 		/** The number of incident CHRMs stratified by both CHRM and CD4 */
-		int numIncidentCHRMCD4[SimContext::CHRM_NUM][SimContext::CD4_NUM_STRATA];
-		/** The number of CHRM related deaths in HIV+ patients stratified by CHRM */
-		int numDeathsCHRM[SimContext::CHRM_NUM];
-		/** The number of CHRM related deaths stratified by CD4 */
-		int numDeathsCD4[SimContext::CD4_NUM_STRATA];
-		/** The number of CHRM related deaths stratified by both CHRM and CD4 */
-		int numDeathsCHRMCD4[SimContext::CHRM_NUM][SimContext::CD4_NUM_STRATA];
+		int numIncidentCHRMCD4[SimContext::CHRM_NUM][SimContext::CD4_NUM_STRATA];	
+		/** The number of CHRM related deaths in HIV+ patients stratified by CD4 */
+		int numDeathsCHRMCD4[SimContext::CD4_NUM_STRATA];
+		/** The number in each stage of each CHRM at the time of death */
+		int numInCHRMStageAtDeath[SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
+		/** Number of deaths stratified by type and CHRM stage for people who die with each CHRM */
+		int numDeathsTypeCHRMStage[SimContext::DTH_NUM_CAUSES][SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
 	};
 
 	/** OIStats class contains aggregates and distributions of OI occurrences */
@@ -773,6 +779,11 @@ public:
 		double LMsCHRMHistoryCHRMsHIVPos[SimContext::CHRM_NUM];
 		/** Total life months lived with CHRM History for HIV- patients stratified by CHRM type */
 		double LMsCHRMHistoryCHRMsHIVNeg[SimContext::CHRM_NUM];
+		/** Total life months lived in each stage of each CHRM */
+		double LMsInCHRMStage[SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
+		/** Total quality-adjusted life months lived in each stage of each CHRM */
+		double QALMsInCHRMStage[SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
+		
 		// life months stratified by HIV state and HIV positive total
 		/** Total life months lived with HIV */
 		double LMsHIVPositive;
@@ -1105,7 +1116,7 @@ public:
 		int numWithObservedCD4AtInitResp[SimContext::ART_NUM_LINES][SimContext::HET_NUM_OUTCOMES][SimContext::RESP_NUM_TYPES];
 		/** Total observed CD4 counts at ART initialization stratified by ART line */
 		double observedCD4AtInitSum[SimContext::ART_NUM_LINES];
-		/** Number of patients with observed CD4 (absolute CD4 metric) at ART initialization stratified by ART line */
+		/** Number of patients with observed CD4 (absolute CD4 metric) at ART intialization stratified by ART line */
 		int numWithObservedCD4AtInit[SimContext::ART_NUM_LINES];
 		/** Average observed CD4 counts at ART initialization stratified by ART line */
 		double observedCD4AtInitMean[SimContext::ART_NUM_LINES];
@@ -1354,9 +1365,9 @@ public:
 		// number on ART, number suppressed, and HVL drop at specified month time points,
 		//	stratified by ART line x month to record
 		/** Number on ART stratified by ART line and month to record */
-		unsigned int numOnARTAtMonth[SimContext::ART_NUM_LINES][SimContext::ART_NUM_MTHS_RECORD];
+		int numOnARTAtMonth[SimContext::ART_NUM_LINES][SimContext::ART_NUM_MTHS_RECORD];
 		/** Number suppressed on ART stratified by ART line and month to record */
-		unsigned int numSuppressedAtMonth[SimContext::ART_NUM_LINES][SimContext::ART_NUM_MTHS_RECORD];
+		int numSuppressedAtMonth[SimContext::ART_NUM_LINES][SimContext::ART_NUM_MTHS_RECORD];
 		/** Total number of HVL drops stratified by ART line and month to record */
 		double HVLDropsAtMonthSum[SimContext::ART_NUM_LINES][SimContext::ART_NUM_MTHS_RECORD];
 		/** Average number of HVL drops stratified by ART line and month to record */
@@ -1391,6 +1402,18 @@ public:
 		/** Average duration of STI interruptions stratified by ART line */
 		double monthsOnSTIInterruptionMean[SimContext::ART_NUM_LINES];
 	}; /* end ARTStats */
+
+
+	/** DiscountFactor class contains monthly discount multipliers */
+	class DiscountFactor{
+	public:
+		/** The current main discount factor*/
+		double discountFactor;
+		/**The discount factor when using multiple discount rates*/
+		double multDiscFactorCost[SimContext::NUM_DISCOUNT_RATES];
+		/**The discount factor when using multiple discount rates*/
+		double multDiscFactorBenefit[SimContext::NUM_DISCOUNT_RATES];
+	}; /* end DiscountFactor */
 
 	/** TimeSummary class contains monthly/yearly longitudinal stats */
 	class TimeSummary {
@@ -1490,6 +1513,10 @@ public:
 		int numAliveWithoutCHRMs;
 		/** number alive at this time stratified by CHRM**/
 		int numAliveCHRM[SimContext::CHRM_NUM];
+		/** number currently alive with combinations of first 7 CHRMS by gender **/
+		int numWithCHRMCombination[2][2][2][2][2][2][2][SimContext::GENDER_NUM];
+		/** number currently alive with combinations of first 7 CHRMS stratified by gender and age **/
+		int numWithCHRMCombinationAge[2][2][2][2][2][2][2][SimContext::GENDER_NUM][SimContext::CHRM_COMB_AGE_CAT_NUM];
 		/** number alive at this time, stratified by Care state*/
 		int numAliveCare[SimContext::HIV_CARE_NUM];
 		/** number alive at this time, stratified by care state and CD4 age category*/
@@ -1785,6 +1812,8 @@ public:
 		int numCHRMsGender[SimContext::CHRM_NUM][SimContext::GENDER_NUM];
 		/** number with specific CHRM stratified by CD4*/
 		int numCHRMsCD4[SimContext::CHRM_NUM][SimContext::CD4_NUM_STRATA];
+		/** number with each CHRM stratified by current CHRM stage */
+		int numCHRMsByStage[SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
 		/** deaths from first OI, stratified by OI type */
 		int numDeathsFromFirstOI[SimContext::OI_NUM];
 		/** num of deaths by cause of death type */
@@ -1793,6 +1822,10 @@ public:
 		int numHIVPosDeathsType[SimContext::DTH_NUM_CAUSES];
 		/** num of deaths by cause of death type and care state */
 		int numDeathsTypeCare[SimContext::DTH_NUM_CAUSES][SimContext::HIV_CARE_NUM];
+		/** Number of deaths of patients with CHRMs stratified by death cause, CHRM type, and CHRM stage **/
+		int numDeathsWithCHRMsTypeCHRMStage[SimContext::DTH_NUM_CAUSES][SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
+		/** Number of deaths of patients with CHRMs stratified by CHRM type and CHRM stage **/
+		int numDeathsWithCHRMsCHRMStage[SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
 		/** Number of deaths of patients with CHRMs stratified by death cause and CHRM type**/
 		int numDeathsWithCHRMsTypeCHRM[SimContext::DTH_NUM_CAUSES][SimContext::CHRM_NUM];
 		/**number of deaths of patients with chrms stratified by chrm type*/
@@ -1801,6 +1834,10 @@ public:
 		int numDeathsWithoutCHRMsType[SimContext::DTH_NUM_CAUSES];
 		/**Total number of deaths of patients without chrms*/
 		int numDeathsWithoutCHRMs;
+		/** Number of deaths with combinations of first 7 CHRMS by gender **/
+		int numDeathsWithCHRMCombination[2][2][2][2][2][2][2][SimContext::GENDER_NUM];
+		/** Number of deaths with combinations of first 7 CHRMS stratified by gender and age **/
+		int numDeathsWithCHRMCombinationAge[2][2][2][2][2][2][2][SimContext::GENDER_NUM][SimContext::CHRM_COMB_AGE_CAT_NUM];
 		// costs of various testing and total monthly cost
 		/** Monthly costs of CD4 testing */
 		double costsCD4Testing;
@@ -1842,7 +1879,9 @@ public:
 		double costsProph[SimContext::OI_NUM][SimContext::PROPH_NUM];
 		/** costs of ART, stratified by ART line */
 		double costsART[SimContext::ART_NUM_LINES];
-		/** costs of CHRMs, stratified by CHRM */
+		/** costs of CHRMs this time period, stratified by CHRM and CHRM stage*/
+		double costsCHRMsByStage[SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
+		/** costs of CHRMs this time period, stratified by CHRM */
 		double costsCHRMs[SimContext::CHRM_NUM];
 		/** cumulative costs up to month */
 		double cumulativeCohortCosts;
@@ -1905,17 +1944,6 @@ public:
 		int numDeathsUninfected;
 	}; /* end TimeSummary */
 
-	/** OrphanStats class contains orphan stats */
-	class OrphanStats {
-	public:
-		/** Time period month*/
-		int timePeriod;
-		/** number of orphans upon death of patient*/
-		int numOrphans;
-		/** number of orphans upon death of patient stratified by orphan age */
-		int numOrphansAge[SimContext::CHRM_ORPHANS_OUTPUT_AGE_CAT_NUM];
-	}; /* end OrphanStats */
-
 	/* Accessor functions returning const pointers to the statistics subclass objects */
 	const PopulationSummary *getPopulationSummary();
 	const HIVScreening *getHIVScreening();
@@ -1930,13 +1958,14 @@ public:
 	const LTFUStats *getLTFUStats();
 	const ProphStats *getProphStats();
 	const ARTStats *getARTStats();
+	const DiscountFactor *getDiscountFactor(int timePeriod);
 	const TimeSummary *getTimeSummary(unsigned int timePeriod);
-	const OrphanStats * getOrphanStats(unsigned int timePeriod);
 
 	/* Functions to calculate final aggregate statistics and to write out the stats file */
 	void initRunStats(bool isDynamic);
 	void finalizeStats();
 	void writeStatsFile();
+	void logRandomSeed(long randSeed);
 
 private:
 	/** Pointer to the associated simulation context */
@@ -1945,11 +1974,6 @@ private:
 	string statsFileName;
 	/** Stats file pointer */
 	FILE *statsFile;
-
-	/** Orphans output file name */
-	string orphanFileName;
-	/** Orphans output file pointer */
-	FILE *orphanFile;
 
 	/** Statistics subclass object */
 	PopulationSummary popSummary;
@@ -1980,11 +2004,11 @@ private:
 	/** vector of PatientSummary objects for all cohorts in this context,
 	//	uses actual object sinces subclass only contains 3 native type members, copy is cheap */
 	vector<PatientSummary> patients;
+	/** vector of discount multipliers to use for all patients */
+	vector<DiscountFactor *> discountFactors;
 	/** vector of TimeSummary object for each month/year time period,
 	//	use pointer to object since subclass is complex and copy would be expensive */
 	vector<TimeSummary *> timeSummaries;
-	/** Orphan statistics subclass object */
-	vector<OrphanStats *> orphanStats;
 
 	/* Initialization functions for statistics objects, called by constructor */
 	void initPopulationSummary();
@@ -2000,8 +2024,10 @@ private:
 	void initLTFUStats();
 	void initProphStats();
 	void initARTStats();
+	void initDiscountFactor();
 	void initTimeSummary(TimeSummary *currTime, bool isDynamic = false);
-	void initOrphanStats(OrphanStats *currTime);
+	/* Adding a DiscountFactor object for this month if one does not exist yet */
+	void addDiscountFactor(int timePeriod);
 
 	/* Functions to finalize aggregate statistics before printing out */
 	void finalizePopulationSummary();
@@ -2034,7 +2060,6 @@ private:
 	void writeProphStats();
 	void writeARTStats();
 	void writeTimeSummaries();
-	void writeOrphanStats();
 };
 
 /** \brief getPopulationSumary returns a const pointer to the PopulationSummary statistics object */
@@ -2103,17 +2128,15 @@ inline const RunStats::ARTStats *RunStats::getARTStats() {
 	return &artStats;
 }
 
+/** \brief getDiscountFactor returns a const pointer to the specified DiscountFactor object */
+inline const RunStats::DiscountFactor *RunStats::getDiscountFactor(int timePeriod) {
+	return discountFactors[timePeriod];
+}
+
 /** \brief getTimeSummary returns a const pointer to the specified TimeSummary object,
 	returns null if one does not exist for this time period */
 inline const RunStats::TimeSummary *RunStats::getTimeSummary(unsigned int timePeriod) {
 	if (timePeriod < timeSummaries.size())
 		return timeSummaries[timePeriod];
-	return NULL;
-}
-
-/** \brief getOrphanStats returns a const pointer to the OrphanStats object */
-inline const RunStats::OrphanStats *RunStats::getOrphanStats(unsigned int timePeriod) {
-	if (timePeriod < orphanStats.size())
-		return orphanStats[timePeriod];
 	return NULL;
 }

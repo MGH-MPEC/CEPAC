@@ -31,12 +31,6 @@ public:
 		bool predefinedAgeAndGender;
 		/** True if this patient is traced in the output trace file*/
 		bool tracingEnabled;
-		/** The current discount factor*/
-		double discountFactor;
-		/**The discount factor when using multiple discount rates*/
-		double multDiscFactorCost[SimContext::NUM_DISCOUNT_RATES];
-		/**The discount factor when using multiple discount rates*/
-		double multDiscFactorBenefit[SimContext::NUM_DISCOUNT_RATES];
 		/** The current value to use for QOL adjustment*/
 		double QOLValue;
 		/** The current month number */
@@ -253,8 +247,26 @@ public:
 		int numTrueOIsSinceLastVisit[SimContext::OI_NUM];
 		/** An array of booleans indicating which CHRM (chronic/hepatic/renal/malignancy) the patient currently has*/
 		bool hasTrueCHRMs[SimContext::CHRM_NUM];
+		/** The number of CHRMs the person currently has */
+		int numTrueCHRMs;
+		SimContext::CHRM_HIV_STATE chrmHIVState;
 		/** An array of integers indicating the month in which each CHRM started*/
-		int monthOfCHRMsStageStart[SimContext::CHRM_NUM][SimContext::CHRM_TIME_PER_NUM];
+		int monthCHRMFirstStarted[SimContext::CHRM_NUM];
+		int currCHRMStage[SimContext::CHRM_NUM];
+		int monthNextCHRMStageStart[SimContext::CHRM_NUM];
+		double baselineRiskCHRM[SimContext::CHRM_NUM];
+		double baselineRiskAgeCoeffCHRM[SimContext::CHRM_NUM];
+		//Indices: CHRM type, History group number
+		bool hasCHRMIncidHistOfInterest[SimContext::CHRM_NUM][SimContext::CHRM_HISTORY_NUM_GROUPS];
+		
+		double knotCoefficientsIncidCHRM[SimContext::CHRM_NUM][SimContext::SPLINE_REGRESSION_NUM_KNOTS];
+		double baselineCHRMMortRisk;
+		double baselineCHRMMortRiskAgeCoeff;
+		bool hasCHRMMortHistOfInterest[SimContext::CHRM_HISTORY_NUM_GROUPS];
+		double knotCoefficientsCHRMMort[SimContext::SPLINE_REGRESSION_NUM_KNOTS];
+		/** The rate ratio for death from the patient's current CHRMs, applied to background mortality; 1.0 means no excess risk */
+		double chrmDeathRateRatio;
+
 		/** A boolean that is true if the patient is currently alive*/
 		bool isAlive;
 		/** A vector of the patient's mortality risks*/
@@ -872,11 +884,10 @@ inline void Patient::setSimContext(SimContext *newSimContext){
 	endMonthUpdater.setSimContext(newSimContext);
 }
 
-/** isAlive returns true if the patient is alive, false if dead */
+/** isAlive returns true if the patient is alive, false if dead 
+ * allows public access to the private state variable for use in ConsoleMain etc.*/
 inline bool Patient::isAlive() {
-	if (diseaseState.isAlive)
-		return true;
-	return false;
+	return diseaseState.isAlive;
 } /* end isAlive */
 
 

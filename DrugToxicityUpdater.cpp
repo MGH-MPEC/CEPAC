@@ -96,7 +96,7 @@ void DrugToxicityUpdater::performARTToxicityUpdates() {
 			/** - If major tox, add its mortality risk */
 			if (toxEffect.toxSeverityType == SimContext::ART_TOX_MAJOR) {
 				if (toxInputs.probAcuteDeathMajorToxicity > 0) {
-					addMortalityRisk(SimContext::DTH_TOX_ART, toxInputs.probAcuteDeathMajorToxicity, toxInputs.costAcuteDeathMajorToxicity);
+					addMortalityRisk(SimContext::DTH_TOX_ART, toxInputs.probAcuteDeathMajorToxicity, SimContext::QOL_NULL_VALUE, toxInputs.costAcuteDeathMajorToxicity);
 				}
 			}
 		}

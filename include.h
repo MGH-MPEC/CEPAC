@@ -17,7 +17,7 @@
 #include <limits.h>
 #include <float.h>
 #include <assert.h>
-#include <time.h>
+#include <sys/time.h>
 #include <iostream>
 #include <vector>
 #include <map>

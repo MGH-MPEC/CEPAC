@@ -67,9 +67,6 @@ int main(int argc, char *argv[]) {
 			continue;
 		}
 
-		/** Initializes the random number generator with either a random or fixed seed */
-		CepacUtil::setRandomSeedType(simContext->getRunSpecsInputs()->randomSeedByTime);
-
 		/** Create a new run statistics object for this simulation context */
 		RunStats *runStats = new RunStats(runName, simContext);
 		CostStats *costStats = new CostStats(runName, simContext);
@@ -78,6 +75,8 @@ int main(int argc, char *argv[]) {
 		Tracer *tracer = new Tracer(runName, simContext, 1);
 		tracer->openTraceFile();
 		tracer->printTraceHeader();
+		/** Initializes the random number generator with either a random or fixed seed */
+		runStats->logRandomSeed(CepacUtil::setRandomSeedType(simContext->getRunSpecsInputs()->randomSeedByTime));
 
 		/** Load the number of cohorts and settings for stopping simulation */
 		int numCohortsLimit = simContext->getRunSpecsInputs()->numCohorts;

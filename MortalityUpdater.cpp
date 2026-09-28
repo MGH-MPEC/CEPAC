@@ -79,8 +79,35 @@ void MortalityUpdater::performMonthlyUpdates() {
 	}
 	if(probDeathBackgroundMort > 0)	{
 		addMortalityRisk(SimContext::DTH_BKGD_MORT, probDeathBackgroundMort);
-	}	
-	
+
+		/** Add the excess mortality risk from CHRMs, if any. The CHRM spline yields a death rate 
+		 ratio relative to background mortality; if the only mortality risks were CHRMs and background mortality then the person's death probability this month would be calculated as 	
+		 	1-(1-p_bgMort)^rateRatio (convert prob->rate, multiply by rateRatio, convert rate->prob).
+			Given the independence assumption, this must equal 1-(1-p_bgMort)*(1-p_chrmMort).
+			Subtracting 1 from both sides and dividing by -(1-p_bgMort), we get 
+			(1-p_bgMort)^(rateRatio -1) = (1-p_chrmMort), or
+			p_chrmMort = 1 - (1-p_bgMort)^(rateRatio -1), 
+			which is probRateMultiply(p_bgMort, rateRatio-1). 
+			Background death probability is checked first so that it takes precedence if both risks reach 1. A rate ratio at or below 1 contributes no excess risk.
+			The ratio is deliberately applied to the final, fully adjusted background mortality - ater all modifiers above have been applied - so that a person with CHRMs always
+			carries the rate ratio times whatever background mortality the scenario specifies. */
+		double chrmRateRatio = patient->getDiseaseState()->chrmDeathRateRatio;
+		if ((chrmRateRatio > 1.0) && (probDeathBackgroundMort < 1.0)) {
+			double probDeathCHRM = CepacUtil::probRateMultiply(probDeathBackgroundMort, chrmRateRatio - 1.0);
+			if (patient->getGeneralState()->tracingEnabled) {
+				tracer->printTrace(1, "\nprob CHRM death %1.10lf; rate ratio %1.10lf; prob bkgd death %1.10lf\n",
+					probDeathCHRM, chrmRateRatio, probDeathBackgroundMort);
+			}
+			if (probDeathCHRM > 0) {
+				addMortalityRisk(SimContext::DTH_CHRM, probDeathCHRM, simContext->getCHRMsInputs()->QOLModDeathCHRM, simContext->getCHRMsInputs()->costDeathCHRM);
+			}
+		}
+		// Starting with a basic assertion here because warnings often get missed and this is a new feature; if the assertion actually gets called then we can use a more detailed warning
+		else if (patient->getDiseaseState()->numTrueCHRMs > 0) {
+			assert(chrmRateRatio > 0.9995); /** A summed rate ratio below 1 means the CHRMs are protective overall, with no excess risk added (using 0.9995 to allow for precision loss). Individual DeathRiskBaseline terms may legitimately be negative, since the history group adjustments represent sub-multiplicative interactions, but the sum should be at least 1*/
+		}
+	}
+
 	/** If HIV-positive, calculate probability of HIV death */
 	if (patient->getDiseaseState()->infectedHIVState != SimContext::HIV_INF_NEG) {
 		/** - Determine prob of HIV death */
@@ -109,10 +136,14 @@ void MortalityUpdater::performMonthlyUpdates() {
 					(1 - fractionOfBenefit) * probDeathMinCD4;
 
 			/** - Adjust for ART effect */
-			if (patient->getARTState()->applyARTEffect) {
+			// TODO CHRMs are these helping? Try map?
+			if (patient->getARTState()->applyARTEffect && patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] > 0.0) {
 				double rateMult = simContext->getAdolescentInputs()->HIVDeathProbOnARTMult[currCD4][ageCatAdolescent];
-				/** - Adjust multiplier between full ART effect and no ART effect according to the factor from the ART response type */
-				rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				if(patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] < 1.0){
+					/** - Adjust multiplier between full ART effect and no ART effect according to the factor from the ART response type */
+					rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				}
+				
 				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}
 		}
@@ -135,10 +166,12 @@ void MortalityUpdater::performMonthlyUpdates() {
 			probDeathHIV = fractionOfBenefit * probDeathCurrCD4 +
 					(1 - fractionOfBenefit) * probDeathMinCD4;
 			/** - Adjust for ART effect */
-			if (patient->getARTState()->applyARTEffect) {
+			if (patient->getARTState()->applyARTEffect &&  patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] > 0.0) {
 				double rateMult = simContext->getNatHistInputs()->HIVDeathProbOnARTMult[oiHistToUse][currCD4];
-				/** - Adjust multiplier between full ART effect and no ART effect according to the factor from the ART response type */
-				rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				if(patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] < 1.0){
+					/** - Adjust multiplier between full ART effect and no ART effect according to the factor from the ART response type */
+					rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				}
 				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}
 		}
@@ -173,11 +206,13 @@ void MortalityUpdater::performMonthlyUpdates() {
 			probDeathHIV = simContext->getPedsInputs()->probDeathHIVLate[oiHistToUse][currCD4];
 
 			// If on ART, adjust for heterogeneity based pediatric ART effect
-			if (patient->getARTState()->applyARTEffect) {
+			if (patient->getARTState()->applyARTEffect &&  patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] > 0.0) {
 				double rateMult = simContext->getPedsInputs()->HIVDeathProbOnARTMultLate[oiHistToUse][currCD4];
-				// Adjust multiplier between full ART effect and no ART effect according
-				//	to the factor from the ART response type
-				rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				if(patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] < 1.0){
+					// Adjust multiplier between full ART effect and no ART effect according
+					//	to the factor from the ART response type
+					rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
+				}
 				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}		
 
@@ -216,20 +251,22 @@ void MortalityUpdater::performMonthlyUpdates() {
 			probDeathHIV = simContext->getPedsInputs()->probDeathHIVEarly[oiHistToUse][pedsAgeCat][cd4PercStrata];
 
 			// If on ART and eligible for ART effect, adjust for heterogeneity based pediatric ART effect
-			if (patient->getARTState()->applyARTEffect) {
+			if (patient->getARTState()->applyARTEffect &&  patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] > 0.0) {
 				double rateMult = simContext->getPedsInputs()->HIVDeathProbOnARTMultEarly[cd4PercStrata][2];
 				int monthsOnART = patient->getGeneralState()->monthNum - patient->getARTState()->monthOfCurrRegimenStart;
 												
 				for (int i = 0; i < 2; i++) {
 					if (monthsOnART <= simContext->getPedsInputs()->stageBoundsHIVDeathProbOnARTMultEarly[i]) {
-					rateMult = simContext->getPedsInputs()->HIVDeathProbOnARTMultEarly[cd4PercStrata][i];
-					break;
+						rateMult = simContext->getPedsInputs()->HIVDeathProbOnARTMultEarly[cd4PercStrata][i];
+						break;
+					}
 				}	
-				// Adjust multiplier between full ART effect and no ART effect according
-				//	to the factor from the ART response type
-				rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
-				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
+				if(patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] < 1.0){
+					// Adjust multiplier between full ART effect and no ART effect according
+					//	to the factor from the ART response type
+					rateMult = 1 - (patient->getARTState()->responseFactorCurrRegimen[SimContext::HET_OUTCOME_ARTEFFECT_MORT] * (1 - rateMult));
 				}
+				probDeathHIV = CepacUtil::probRateMultiply(probDeathHIV, rateMult);
 			}	
 
 			/** - Modify by maternal mortality rate multiplier */
@@ -289,8 +326,16 @@ void MortalityUpdater::performMonthlyUpdates() {
 	if (!deathOccurs) {
 		/** Roll for death not occurring this month, return if patient survives */
 		double randNum = CepacUtil::getRandomDouble(120010, patient);
-		if (randNum < probNoDeath)
+		if (randNum < probNoDeath){
+			if(patient->getGeneralState()->monthNum == simContext->getRunSpecsInputs()->maxMonthNumber){
+				// Log children who exit the model never having been exposed to HIV
+				if(pedsAgeCat < SimContext::PEDS_AGE_LATE && patient->getDiseaseState()->infectedPediatricsHIVState == SimContext::PEDS_HIV_NEG){
+					updatePedsNeverExposed(true);
+				}	
+				setCauseOfDeath(SimContext::DTH_MAX_MONTH);
+			}
 			return;
+		}
 
 		// Calculate the individual probability of each cause of death occurring and none of the others
 		//Change to rate per Milt's direction
@@ -331,8 +376,10 @@ void MortalityUpdater::performMonthlyUpdates() {
 		}
 		/** Set cause of death */
 		setCauseOfDeath(mortalityRisks[causeOfDeathId].causeOfDeath);
-		/** add cost here */
+		/** add cost here if it has been saved to the mortalityRisks vector. Some death costs are incremented in EndMonthUpdater using incrementCostsDeath because they are cost arrays stratified by type rather than single values */
 		incrementCostsMisc(mortalityRisks[causeOfDeathId].costDeath, 1.0);
+		/** apply QoL modifier if there is one for this cause */
+		accumulateDeathQOLModifier(mortalityRisks[causeOfDeathId].QOLDeath);
 		
 		// if this is an HIV negative child, check if they died having never been exposed to HIV
 		if(pedsAgeCat < SimContext::PEDS_AGE_LATE && patient->getDiseaseState()->infectedPediatricsHIVState == SimContext::PEDS_HIV_NEG){
@@ -340,3 +387,36 @@ void MortalityUpdater::performMonthlyUpdates() {
 		}		
 	}
 } /* end performMonthlyUpdates */
+
+/** accumulateDeathQOLModifier determines which death QOL modifier to use for the cause of death, if any, and applies it 
+ * 
+ * \param deathQOL a double representing the QOL modifier to be applied; or a null value if not konwn yet
+ * 
+*/
+void MortalityUpdater::accumulateDeathQOLModifier(double deathQOL){
+	if(deathQOL != SimContext::QOL_NULL_VALUE){
+		accumulateQOLModifier(deathQOL);
+	}
+	else{
+		SimContext::DTH_CAUSES causeOfDeath = patient->getDiseaseState()->causeOfDeath;
+		if(causeOfDeath == SimContext::DTH_HIV) {
+			if (!patient->getMonitoringState()->isDetectedHIVPositive) {
+				accumulateQOLModifier(simContext->getHIVTestInputs()->HIVDeathQOLHIVUndetected);
+			}
+			else {
+				accumulateQOLModifier(simContext->getQOLInputs()->deathBasicQOL[SimContext::DTH_HIV]);
+			}
+		}
+		else if (causeOfDeath == SimContext::DTH_BKGD_MORT) {
+			if (patient->getDiseaseState()->infectedHIVState == SimContext::HIV_INF_NEG) {
+				accumulateQOLModifier(simContext->getHIVTestInputs()->deathQOLHIVNegative);
+			}
+			else if (!patient->getMonitoringState()->isDetectedHIVPositive) {
+				accumulateQOLModifier(simContext->getHIVTestInputs()->backgroundMortDeathQOLHIVUndetected);
+			}
+			else {
+				accumulateQOLModifier(simContext->getQOLInputs()->deathBasicQOL[SimContext::DTH_BKGD_MORT]);
+			}
+		}
+	}
+} /* end accumulateDeathQOLModifier */
